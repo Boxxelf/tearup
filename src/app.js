@@ -1,7 +1,7 @@
 import { ACCENT, INK, WHITE, clamp, draw, grain, lerp, paperDataUrl, seeded, tracePts } from './ink.js';
 import {
   DOODLES, arrow, bag, bowl, burstStar, cookieGuy, crumb, doodle, eyeIcon, flagIcon, handIcon, micIcon, poseName, shard,
-  soundIcon, stamp, sticker,
+  shareIcon, soundIcon, stamp, sticker,
 } from './doodles.js';
 import { beginGrab, createSheet, moveGrab, releaseGrab, splitAndFling, step, stress, topology, translateSheet } from './cloth.js';
 import { SheetRenderer } from './sheetRenderer.js';
@@ -25,10 +25,13 @@ const ui = {
   sound: $('sound-btn'),
   hand: $('hand-btn'),
   turn: $('turn-btn'),
+  next: $('next-btn'),
+  share: $('share-btn'),
   flag: $('flag-btn'),
   write: $('write'),
-  note: $('write-note'),
   msg: $('msg'),
+  name: $('name'),
+  later: $('later-btn'),
   count: $('count'),
   picker: $('picker'),
   mic: $('mic-btn'),
@@ -49,7 +52,8 @@ const S = {
   boil: 0,
   stats: null,
   fortune: null,
-  owes: localStorage.getItem('tearup.owes') === '1',
+  sharedId: Number(new URLSearchParams(location.search).get('f')) || null,
+  shareFile: null,
   pointer: null,
   dragging: false,
   hand: null,
@@ -69,17 +73,17 @@ const S = {
   reported: false,
 };
 
-const OWES_KEY = 'tearup.owes';
-function setOwes(v) {
-  S.owes = v;
-  localStorage.setItem(OWES_KEY, v ? '1' : '0');
-}
+localStorage.removeItem('tearup.owes');
+const NAME_KEY = 'tearup.name';
+ui.name.value = localStorage.getItem(NAME_KEY) || '';
 
 function go(stage) {
   S.stage = stage;
   S.at = S.t;
   ui.logo.hidden = stage === 'home';
   ui.turn.hidden = true;
+  ui.next.hidden = true;
+  ui.share.hidden = true;
   ui.flag.hidden = true;
   ui.write.hidden = stage !== 'write';
 }
@@ -304,7 +308,9 @@ function drawHome(ctx) {
   bowl(ctx, L.bowl.x + sx, L.bowl.y + bob, size, { boil: S.boil, shake, seed: 3 });
   if (S.stage !== 'home') return;
   const statsY = L.bowl.y + L.bowl.size * 0.56;
-  if (S.stats) {
+  if (S.sharedId) {
+    handText(ctx, 'someone sent you a fortune', S.W / 2, statsY, 23, { seed: 13, color: ACCENT.red, rot: -0.02 });
+  } else if (S.stats) {
     handText(ctx, `${S.stats.total} fortunes in the bowl`, S.W / 2, statsY, 21, { seed: 11 });
     if (S.stats.mine > 0) {
       const text = `yours were read ${S.stats.mine_reads} ${S.stats.mine_reads === 1 ? 'time' : 'times'}`;
@@ -319,21 +325,21 @@ function drawHome(ctx) {
 }
 
 async function tapBowl() {
-  if (S.owes) {
-    sfx.tap();
-    openWrite(true);
-    return;
-  }
   go('drawing');
   sfx.shake();
   vibrate(10);
   const started = S.t;
-  const fortune = await drawFortune();
+  const shared = S.sharedId;
+  const fortune = await drawFortune(shared);
+  if (shared) {
+    S.sharedId = null;
+    history.replaceState(null, '', location.pathname);
+  }
   const wait = Math.max(0, 0.7 - (S.t - started));
   setTimeout(() => {
     S.fortune = fortune;
     S.reported = false;
-    setOwes(true);
+    S.shareFile = null;
     const L = layout();
     S.draw = { from: { x: L.bowl.x, y: L.bowl.y - L.bowl.size * 0.12 }, at: S.t };
     sfx.pop();
@@ -770,9 +776,11 @@ function drawCookie(ctx) {
 function slipLayout(text, width) {
   const fs = clamp(width * 0.05, 20, 28);
   const lines = wrapLines(fx, text, width * 0.84, fs);
-  const height = Math.max(fs * 3.2, lines.length * fs * 1.28 + fs * 2.4);
+  const height = Math.max(fs * 3.2, lines.length * fs * 1.28 + fs * 2.4) + fs * 1.1;
   return { fs, lines, height };
 }
+
+const signature = (fortune) => `from ${fortune.name || 'a stranger'}`;
 
 function startSlip() {
   const L = layout();
@@ -861,8 +869,12 @@ function reveal() {
   setTimeout(() => {
     if (S.stage !== 'reveal') return;
     ui.turn.hidden = false;
+    ui.next.hidden = false;
     ui.flag.hidden = S.fortune.id < 0;
+    ui.share.hidden = S.fortune.id < 0;
+    drawIcons();
   }, 1300);
+  prepareShare();
 }
 
 function drawSlipPaper(ctx, r, lay, fortune) {
@@ -878,10 +890,11 @@ function drawSlipPaper(ctx, r, lay, fortune) {
   ctx.rect(-hw + 2, -hh + 2, r.w - 4, r.h - 4);
   ctx.clip();
   const lineH = lay.fs * 1.28;
-  const top = -((lay.lines.length - 1) * lineH) / 2 - lay.fs * 0.4;
+  const top = -((lay.lines.length - 1) * lineH) / 2 - lay.fs * 0.95;
   lay.lines.forEach((line, i) => {
     handText(ctx, line, 0, top + i * lineH, lay.fs, { seed: 100 + i });
   });
+  handText(ctx, signature(fortune), 0, hh - lay.fs * 1.72, lay.fs * 0.78, { seed: 200, rot: -0.03 });
   handText(ctx, luckyNumbers(fortune.id), 0, hh - lay.fs * 0.75, lay.fs * 0.62, { seed: 300, color: ACCENT.red });
   ctx.restore();
   if (!r.full) {
@@ -930,13 +943,74 @@ function drawSlip(ctx) {
   }
 }
 
+// ---------- share ----------
+
+function shareUrl(f) {
+  return `${location.origin}${location.pathname}?f=${f.id}`;
+}
+
+// A picture of the fortune: the writer's cookie standing on the slip.
+function shareCard(f) {
+  const W = 540;
+  const H = 720;
+  const k = 2;
+  const c = document.createElement('canvas');
+  c.width = W * k;
+  c.height = H * k;
+  const g = c.getContext('2d');
+  g.scale(k, k);
+  g.fillStyle = '#f6ece0';
+  g.fillRect(0, 0, W, H);
+  handText(g, 'tear up', W / 2, 62, 46, { seed: 3, rot: -0.03 });
+  draw(g, [[W / 2 - 62, 92], [W / 2, 89], [W / 2 + 62, 94]], { width: 2.6, seed: 5, boil: 0 });
+  const lay = slipLayout(f.body, 460);
+  const r = { x: (W - 460) / 2, y: 500 - lay.height / 2, w: 460, h: lay.height, rot: -0.02, full: true };
+  doodle(g, f.doodle, W / 2, r.y - 116, 270, { boil: 1, seed: 4, t: 1.2 });
+  drawSlipPaper(g, r, lay, f);
+  handText(g, 'open one, pass one on', W / 2, H - 42, 22, { seed: 17, color: ACCENT.red });
+  grain(g, W, H, 0.28);
+  return c;
+}
+
+function prepareShare() {
+  const f = S.fortune;
+  if (!f || f.id < 0) return;
+  const id = f.id;
+  shareCard(f).toBlob((blob) => {
+    if (blob && S.fortune && S.fortune.id === id) S.shareFile = new File([blob], 'tear-up.png', { type: 'image/png' });
+  }, 'image/png');
+}
+
+// Called straight from the click so mobile browsers keep the gesture.
+function share() {
+  const f = S.fortune;
+  if (!f || f.id < 0) return;
+  unlock();
+  sfx.tap();
+  const url = shareUrl(f);
+  const text = 'a fortune for you';
+  const done = () => toast('sent');
+  const copy = () => {
+    const ok = () => toast('link copied');
+    if (navigator.clipboard) navigator.clipboard.writeText(url).then(ok, () => toast(url));
+    else toast(url);
+  };
+  if (navigator.share) {
+    const withFile = S.shareFile && navigator.canShare && navigator.canShare({ files: [S.shareFile] });
+    const data = withFile ? { files: [S.shareFile], title: 'tear up', text: `${text} ${url}` } : { title: 'tear up', text, url };
+    navigator.share(data).then(done, (e) => {
+      if (e && e.name !== 'AbortError') copy();
+    });
+    return;
+  }
+  copy();
+}
+
 // ---------- write + bake ----------
 
-function openWrite(fromHome) {
-  ui.note.hidden = !fromHome;
+function openWrite() {
   ui.error.textContent = '';
   go('write');
-  S.write.from = fromHome ? 'home' : 'reveal';
   S.write.pickedAt = S.t;
   drawPicker();
   setTimeout(() => ui.msg.focus({ preventScroll: true }), 350);
@@ -999,13 +1073,14 @@ async function bake() {
   ui.error.textContent = '';
   sfx.tap();
   try {
-    const res = await bakeFortune(text, S.write.doodle);
+    const name = ui.name.value.trim().replace(/\s+/g, ' ').slice(0, 20);
+    localStorage.setItem(NAME_KEY, name);
+    const res = await bakeFortune(text, S.write.doodle, name);
     ui.msg.value = '';
     updateCount();
-    setOwes(false);
     if (S.stats) S.stats.total = res && res.total ? res.total : S.stats.total + 1;
     if (S.stats) S.stats.mine += 1;
-    startBake(text, S.write.doodle);
+    startBake(text, S.write.doodle, name);
   } catch (e) {
     shakeWrite(friendlyError(e.server ? e.message : ''));
   } finally {
@@ -1021,10 +1096,10 @@ function shakeWrite(msg) {
   ui.write.classList.add('shake');
 }
 
-function startBake(text, doodleName) {
+function startBake(text, doodleName, name) {
   const L = layout();
   const lay = slipLayout(text, L.slipW);
-  S.bakeAnim = { text, doodle: doodleName, lay, at: S.t };
+  S.bakeAnim = { text, doodle: doodleName, name, lay, at: S.t };
   S.cook = null;
   S.slip = null;
   S.crumbs = [];
@@ -1048,7 +1123,7 @@ function drawBake(ctx) {
     ctx.beginPath();
     ctx.rect(L.cx - full / 2 - 10, 0, w + 10, S.H);
     ctx.clip();
-    drawSlipPaper(ctx, { x: L.cx - full / 2, y: cy - b.lay.height / 2, w: full, h: b.lay.height, rot: 0, full: true }, b.lay, { id: 0, tier: 'common' });
+    drawSlipPaper(ctx, { x: L.cx - full / 2, y: cy - b.lay.height / 2, w: full, h: b.lay.height, rot: 0, full: true }, b.lay, { id: 0, tier: 'common', name: b.name });
     ctx.restore();
     const ex = L.cx - full / 2 + w;
     const hh = b.lay.height / 2;
@@ -1125,6 +1200,11 @@ function drawIcons() {
   const hc = ui.hand.firstElementChild.getContext('2d');
   hc.clearRect(0, 0, 44, 44);
   handIcon(hc, 22, 22, 36, S.boil, S.handOn);
+  if (!ui.share.hidden) {
+    const shc = ui.share.firstElementChild.getContext('2d');
+    shc.clearRect(0, 0, 36, 36);
+    shareIcon(shc, 18, 18, 30, S.boil);
+  }
   if (!ui.flag.hidden) {
     const fc = ui.flag.firstElementChild.getContext('2d');
     fc.clearRect(0, 0, 36, 36);
@@ -1193,8 +1273,26 @@ window.addEventListener('keydown', unlock, { once: true });
 ui.turn.addEventListener('click', () => {
   unlock();
   sfx.tap();
-  openWrite(false);
+  openWrite();
 });
+ui.next.addEventListener('click', () => {
+  unlock();
+  sfx.tap();
+  S.cook = null;
+  S.slip = null;
+  S.crumbs = [];
+  tapBowl();
+});
+ui.later.addEventListener('click', () => {
+  sfx.tap();
+  ui.msg.blur();
+  S.cook = null;
+  S.slip = null;
+  S.crumbs = [];
+  S.fortune = null;
+  go('home');
+});
+ui.share.addEventListener('click', share);
 ui.bake.addEventListener('click', bake);
 ui.flag.addEventListener('click', () => {
   if (S.reported || !S.fortune) return;

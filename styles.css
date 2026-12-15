@@ -95,12 +95,23 @@ body { background-size: 420px 420px; }
 
 .bottom > * { pointer-events: auto; }
 
-#flag-btn {
+#flag-btn, #share-btn {
   position: absolute;
-  left: max(12px, env(safe-area-inset-left));
-  bottom: 0;
-  opacity: 0.7;
+  bottom: 2px;
 }
+
+#flag-btn { left: max(12px, env(safe-area-inset-left)); opacity: 0.7; }
+#share-btn { right: max(12px, env(safe-area-inset-right)); }
+
+.choices { display: flex; gap: 12px; align-items: center; }
+
+.ink-btn.ghost {
+  color: var(--ink);
+  background: var(--white);
+  transform: rotate(1.5deg);
+}
+
+.ink-btn.ghost:hover { transform: rotate(-1deg) scale(1.04); }
 
 .ink-btn {
   font-family: var(--hand);
@@ -141,12 +152,27 @@ body { background-size: 420px 420px; }
 
 .write[hidden] { display: none; }
 
-.note {
-  margin: 0;
-  font-size: 20px;
-  color: var(--red);
-  transform: rotate(-2deg);
+.name-input {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 21px;
+  transform: rotate(-1deg);
 }
+
+.name-input input {
+  width: 11em;
+  border: 0;
+  border-bottom: 2.5px solid var(--ink);
+  outline: 0;
+  background: transparent;
+  font-family: var(--hand);
+  font-size: 21px;
+  color: var(--ink);
+  padding: 2px 4px;
+}
+
+.name-input input::placeholder { color: rgba(27, 24, 20, 0.35); }
 
 .slip-input {
   position: relative;
@@ -236,11 +262,19 @@ body { background-size: 420px 420px; }
   transition: opacity 0.3s ease;
   pointer-events: none;
   z-index: 5;
-  white-space: nowrap;
+  max-width: 90vw;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .toast.show { opacity: 1; }
 
 @media (max-height: 640px) {
   .write { top: calc(max(8px, env(safe-area-inset-top)) + 20vh); gap: 10px; }
+  .picker { gap: 2px; }
+}
+
+@media (max-width: 420px) {
+  .choices .ink-btn { font-size: 21px; padding: 12px 20px 13px; }
+  .write { gap: 10px; }
 }

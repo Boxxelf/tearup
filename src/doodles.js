@@ -144,10 +144,12 @@ export function cookieGuy(ctx, x, y, size, o = {}) {
     P.blob(40, 89.5, 6.5, 3.6, { fill: WHITE });
     P.blob(60, 89.5, 6.5, 3.6, { fill: WHITE });
   } else if (pose.legs === 'pants') {
-    P.path([[45, 70, 1], [36, 79], [25, 91], [33, 95, 1], [43, 83], [50, 75, 1]], { closed: true, fill: INK });
-    P.path([[55, 70, 1], [64, 79], [77, 91], [69, 95, 1], [57, 83], [50, 75, 1]], { closed: true, fill: INK });
-    P.blob(27, 95, 5, 2.6, { fill: WHITE, w: 0.8 });
-    P.blob(75, 95, 5, 2.6, { fill: WHITE, w: 0.8 });
+    // straight black trousers, a short inseam, white shoes turned out
+    P.path([
+      [38, 62, 1], [62, 62, 1], [62.5, 88, 1], [53.5, 88, 1], [52.6, 75], [50, 73, 1], [47.4, 75], [46.5, 88, 1], [37.5, 88, 1],
+    ], { closed: true, fill: INK, smooth: false });
+    P.blob(40.5, 90.5, 6.2, 3, { fill: WHITE, w: 0.85 });
+    P.blob(59.5, 90.5, 6.2, 3, { fill: WHITE, w: 0.85 });
   }
 
   // fortune slip behind the body
@@ -539,6 +541,13 @@ export function soundIcon(ctx, x, y, size, boil, on) {
     P.path([[64, 38], [86, 62]], { w: 0.9 });
     P.path([[86, 38], [64, 62]], { w: 0.9 });
   }
+}
+
+export function shareIcon(ctx, x, y, size, boil) {
+  const P = pen(ctx, x, y, size, { boil, seed: 57, lw: 1.3 });
+  P.path([[30, 42, 1], [20, 42, 1], [20, 88, 1], [80, 88, 1], [80, 42, 1], [70, 42, 1]], { smooth: false });
+  P.path([[50, 64], [50, 12]]);
+  P.path([[34, 28, 1], [50, 12, 1], [66, 28, 1]], { smooth: false });
 }
 
 export function flagIcon(ctx, x, y, size, boil, active) {

@@ -30,23 +30,33 @@
     </header>
 
     <div class="bottom">
-      <button class="ink-btn" id="turn-btn" type="button" hidden>your turn</button>
       <button class="icon-btn small" id="flag-btn" type="button" hidden aria-label="Report this fortune">
+        <canvas width="36" height="36"></canvas>
+      </button>
+      <div class="choices">
+        <button class="ink-btn ghost" id="next-btn" type="button" hidden>another</button>
+        <button class="ink-btn" id="turn-btn" type="button" hidden>your turn</button>
+      </div>
+      <button class="icon-btn small" id="share-btn" type="button" hidden aria-label="Share this fortune">
         <canvas width="36" height="36"></canvas>
       </button>
     </div>
 
     <section class="write" id="write" hidden>
-      <p class="note" id="write-note" hidden>write one first</p>
       <label class="slip-input">
         <textarea id="msg" maxlength="100" rows="3" placeholder="a fortune for a stranger" autocomplete="off" spellcheck="true"></textarea>
         <span class="count" id="count">0/100</span>
+      </label>
+      <label class="name-input">
+        <span>from</span>
+        <input id="name" maxlength="20" placeholder="your name" autocomplete="nickname" spellcheck="false">
       </label>
       <div class="picker" id="picker" role="radiogroup" aria-label="Pick a doodle"></div>
       <div class="actions">
         <button class="icon-btn" id="mic-btn" type="button" hidden aria-label="Say it">
           <canvas width="44" height="44"></canvas>
         </button>
+        <button class="ink-btn ghost" id="later-btn" type="button">later</button>
         <button class="ink-btn" id="bake-btn" type="button">bake it</button>
       </div>
       <p class="error" id="write-error" role="status"></p>

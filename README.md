@@ -27,6 +27,8 @@ Open http://localhost:8080. Any static file server works.
 
 Microphone input in the write step uses the browser's Web Speech API where available.
 
+Writers can sign with a nickname. After a reveal you can open another right away, write one of your own, or share: the share button sends a link (`?f=<id>`) that opens that exact fortune, plus a picture card where the browser supports sharing files.
+
 ## Backend (Supabase project `tearup`)
 
 Schema: `supabase/migrations/`, starter fortunes: `supabase/seed.sql`.

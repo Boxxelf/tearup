@@ -57,9 +57,11 @@ async function rpc(name, body, timeout = 7000) {
   }
 }
 
-export async function drawFortune() {
+export async function drawFortune(sharedId = null) {
   try {
-    const f = await rpc('draw_fortune', { p_reader: clientId() });
+    const args = { p_reader: clientId() };
+    if (sharedId) args.p_fortune = sharedId;
+    const f = await rpc('draw_fortune', args);
     if (f) return f;
   } catch (e) {
     console.warn('offline draw', e.message);
@@ -68,8 +70,8 @@ export async function drawFortune() {
   return { id: -1, body, doodle, reads: 1, tier: Math.random() < 0.12 ? 'golden' : 'common', created_at: new Date().toISOString(), offline: true };
 }
 
-export async function bakeFortune(body, doodle) {
-  return rpc('bake_fortune', { p_author: clientId(), p_body: body, p_doodle: doodle });
+export async function bakeFortune(body, doodle, name) {
+  return rpc('bake_fortune', { p_author: clientId(), p_body: body, p_doodle: doodle, p_name: name || null });
 }
 
 export async function reportFortune(id) {
@@ -90,5 +92,6 @@ export function friendlyError(message = '') {
   if (message.includes('no links')) return 'no links please';
   if (message.includes('slow down')) return 'slow down a little';
   if (message.includes('bad length')) return 'write a little something';
+  if (message.includes('name too long')) return 'shorter name please';
   return 'the oven is cold, try again';
 }
