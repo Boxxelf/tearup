@@ -1,0 +1,246 @@
+@font-face {
+  font-family: "Gochi Hand";
+  src: url("./assets/fonts/gochi-hand.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  --ink: #1b1814;
+  --paper: #f3efe6;
+  --white: #fbf9f4;
+  --red: #e0533d;
+  --hand: "Gochi Hand", "Comic Sans MS", cursive;
+  --wobble: 255px 18px 225px 18px / 18px 225px 18px 255px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: var(--hand);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+body { background-size: 420px 420px; }
+
+.stage {
+  position: fixed;
+  inset: 0;
+}
+
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#fx { touch-action: none; cursor: grab; }
+#fx:active { cursor: grabbing; }
+
+.bar {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.bar > * { pointer-events: auto; }
+
+.logo {
+  font-size: 26px;
+  transform: rotate(-3deg);
+  user-select: none;
+}
+
+.bar .icon-btn { margin-left: auto; }
+
+.icon-btn {
+  width: 52px;
+  height: 52px;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 50%;
+}
+
+.icon-btn canvas { width: 44px; height: 44px; display: block; }
+.icon-btn.small { width: 44px; height: 44px; }
+.icon-btn.small canvas { width: 36px; height: 36px; }
+.icon-btn:focus-visible, .ink-btn:focus-visible { outline: 2px dashed var(--ink); outline-offset: 3px; }
+
+.bottom {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.bottom > * { pointer-events: auto; }
+
+#flag-btn {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: 0;
+  opacity: 0.7;
+}
+
+.ink-btn {
+  font-family: var(--hand);
+  font-size: 24px;
+  line-height: 1;
+  padding: 14px 30px 15px;
+  color: var(--paper);
+  background: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: var(--wobble);
+  cursor: pointer;
+  transform: rotate(-1.5deg);
+  transition: transform 0.15s ease;
+  animation: pop-in 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+.ink-btn:hover { transform: rotate(1deg) scale(1.04); }
+.ink-btn:active { transform: rotate(0deg) scale(0.96); }
+.ink-btn:disabled { opacity: 0.45; cursor: default; }
+
+@keyframes pop-in {
+  from { transform: scale(0.4) rotate(-8deg); opacity: 0; }
+  to { transform: rotate(-1.5deg); opacity: 1; }
+}
+
+.write {
+  position: fixed;
+  z-index: 4;
+  left: 50%;
+  top: calc(max(12px, env(safe-area-inset-top)) + min(30vh, 250px));
+  width: min(92vw, 520px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.write[hidden] { display: none; }
+
+.note {
+  margin: 0;
+  font-size: 20px;
+  color: var(--red);
+  transform: rotate(-2deg);
+}
+
+.slip-input {
+  position: relative;
+  display: block;
+  width: 100%;
+  background: var(--white);
+  border: 3px solid var(--ink);
+  border-radius: 6px 10px 5px 12px / 12px 5px 10px 6px;
+  padding: 14px 18px 22px;
+  transform: rotate(-1deg);
+  box-shadow: 4px 5px 0 rgba(27, 24, 20, 0.12);
+}
+
+.slip-input textarea {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  font-family: var(--hand);
+  font-size: 23px;
+  line-height: 1.25;
+  color: var(--ink);
+  text-align: center;
+}
+
+.slip-input textarea::placeholder { color: rgba(27, 24, 20, 0.35); }
+
+.count {
+  position: absolute;
+  right: 12px;
+  bottom: 4px;
+  font-size: 15px;
+  opacity: 0.5;
+}
+
+.picker {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  width: 100%;
+}
+
+.picker button {
+  aspect-ratio: 1;
+  border: 2.5px solid transparent;
+  border-radius: 50% 46% 52% 44% / 46% 52% 44% 50%;
+  background: transparent;
+  padding: 2px;
+  cursor: pointer;
+}
+
+.picker button canvas { width: 100%; height: 100%; display: block; }
+.picker button[aria-checked="true"] { border-color: var(--ink); background: rgba(244, 201, 74, 0.35); }
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.error {
+  margin: 0;
+  min-height: 24px;
+  font-size: 20px;
+  color: var(--red);
+}
+
+.shake { animation: shake 0.4s ease; }
+
+@keyframes shake {
+  0%, 100% { transform: translateX(-50%); }
+  25% { transform: translateX(calc(-50% - 10px)); }
+  50% { transform: translateX(calc(-50% + 8px)); }
+  75% { transform: translateX(calc(-50% - 4px)); }
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  top: calc(max(12px, env(safe-area-inset-top)) + 64px);
+  transform: translateX(-50%) rotate(-2deg);
+  margin: 0;
+  font-size: 22px;
+  color: var(--red);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+  z-index: 5;
+  white-space: nowrap;
+}
+
+.toast.show { opacity: 1; }
+
+@media (max-height: 640px) {
+  .write { top: calc(max(8px, env(safe-area-inset-top)) + 20vh); gap: 10px; }
+}

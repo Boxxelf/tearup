@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#f3efe6">
+    <meta name="description" content="Open a fortune cookie written by a stranger. Then bake one for the next.">
+    <title>tear up</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M6 70 Q14 24 50 22 Q86 24 94 70 Q70 62 55 77 L45 77 Q32 62 6 70Z' fill='%23ecc07a' stroke='%231b1814' stroke-width='6' stroke-linejoin='round'/%3E%3C/svg%3E">
+    <link rel="preload" href="./assets/fonts/gochi-hand.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <main class="stage">
+      <canvas id="base" aria-hidden="true"></canvas>
+      <canvas id="sheet" aria-hidden="true"></canvas>
+      <canvas id="fx" aria-label="Fortune cookie. Tap the bowl, tear the wrapper, snap the cookie, pull the fortune."></canvas>
+    </main>
+
+    <header class="bar">
+      <span class="logo" id="logo" hidden>tear up</span>
+      <button class="icon-btn" id="hand-btn" type="button" aria-pressed="false" aria-label="Use your hand (camera)">
+        <canvas width="44" height="44"></canvas>
+      </button>
+    </header>
+
+    <div class="bottom">
+      <button class="ink-btn" id="turn-btn" type="button" hidden>your turn</button>
+      <button class="icon-btn small" id="flag-btn" type="button" hidden aria-label="Report this fortune">
+        <canvas width="36" height="36"></canvas>
+      </button>
+    </div>
+
+    <section class="write" id="write" hidden>
+      <p class="note" id="write-note" hidden>write one first</p>
+      <label class="slip-input">
+        <textarea id="msg" maxlength="100" rows="3" placeholder="a fortune for a stranger" autocomplete="off" spellcheck="true"></textarea>
+        <span class="count" id="count">0/100</span>
+      </label>
+      <div class="picker" id="picker" role="radiogroup" aria-label="Pick a doodle"></div>
+      <div class="actions">
+        <button class="icon-btn" id="mic-btn" type="button" hidden aria-label="Say it">
+          <canvas width="44" height="44"></canvas>
+        </button>
+        <button class="ink-btn" id="bake-btn" type="button">bake it</button>
+      </div>
+      <p class="error" id="write-error" role="status"></p>
+    </section>
+
+    <p class="toast" id="toast" role="status"></p>
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
