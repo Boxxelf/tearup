@@ -41,3 +41,7 @@ Tables are not readable from the browser. The page calls four functions:
 - `jar_stats(p_client)` returns totals for the home screen.
 
 Players are anonymous: a random id is kept in localStorage. The "write one before opening another" rule is kept in localStorage too.
+
+## Deploying an update
+
+Run `python3 scripts/stamp.py` before committing. It puts a fresh version on every script and stylesheet URL in `index.html` (through an import map), so browsers load the new code right after GitHub Pages redeploys instead of serving cached files.
