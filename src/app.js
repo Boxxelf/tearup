@@ -339,6 +339,8 @@ async function tapBowl() {
   setTimeout(() => {
     S.fortune = fortune;
     S.reported = false;
+    ui.flag.setAttribute('aria-pressed', 'false');
+    ui.flag.setAttribute('aria-label', 'Report this fortune');
     S.shareFile = null;
     const L = layout();
     S.draw = { from: { x: L.bowl.x, y: L.bowl.y - L.bowl.size * 0.12 }, at: S.t };
@@ -890,11 +892,11 @@ function drawSlipPaper(ctx, r, lay, fortune) {
   ctx.rect(-hw + 2, -hh + 2, r.w - 4, r.h - 4);
   ctx.clip();
   const lineH = lay.fs * 1.28;
-  const top = -((lay.lines.length - 1) * lineH) / 2 - lay.fs * 0.95;
+  const top = -((lay.lines.length - 1) * lineH) / 2 - lay.fs * (fortune.noSig ? 0.4 : 0.95);
   lay.lines.forEach((line, i) => {
     handText(ctx, line, 0, top + i * lineH, lay.fs, { seed: 100 + i });
   });
-  handText(ctx, signature(fortune), 0, hh - lay.fs * 1.72, lay.fs * 0.78, { seed: 200, rot: -0.03 });
+  if (!fortune.noSig) handText(ctx, signature(fortune), 0, hh - lay.fs * 1.72, lay.fs * 0.78, { seed: 200, rot: -0.03 });
   handText(ctx, luckyNumbers(fortune.id), 0, hh - lay.fs * 0.75, lay.fs * 0.62, { seed: 300, color: ACCENT.red });
   ctx.restore();
   if (!r.full) {
@@ -964,11 +966,17 @@ function shareCard(f) {
   handText(g, 'tear up', W / 2, 62, 46, { seed: 3, rot: -0.03 });
   draw(g, [[W / 2 - 62, 92], [W / 2, 89], [W / 2 + 62, 94]], { width: 2.6, seed: 5, boil: 0 });
   const lay = slipLayout(f.body, 460);
-  const r = { x: (W - 460) / 2, y: 500 - lay.height / 2, w: 460, h: lay.height, rot: -0.02, full: true };
+  lay.height -= lay.fs * 1.1;
+  const r = { x: (W - 460) / 2, y: 480 - lay.height / 2, w: 460, h: lay.height, rot: -0.02, full: true };
   doodle(g, f.doodle, W / 2, r.y - 116, 270, { boil: 1, seed: 4, t: 1.2 });
-  drawSlipPaper(g, r, lay, f);
+  drawSlipPaper(g, r, lay, { ...f, noSig: true });
+  // the writer's name, big and signed under the slip
+  const sig = f.name || 'a stranger';
+  const sy = r.y + r.h + 52;
+  const sw = handText(g, sig, W / 2 + 22, sy, 38, { seed: 21, rot: -0.04 });
+  handText(g, 'from', W / 2 + 22 - sw / 2 - 40, sy + 3, 26, { seed: 22, rot: -0.04 });
+  draw(g, [[W / 2 + 22 - sw / 2 - 6, sy + 24], [W / 2 + 22, sy + 21], [W / 2 + 22 + sw / 2 + 8, sy + 25]], { width: 2.4, seed: 23, boil: 0 });
   handText(g, 'open one, pass one on', W / 2, H - 42, 22, { seed: 17, color: ACCENT.red });
-  grain(g, W, H, 0.28);
   return c;
 }
 
@@ -1203,7 +1211,7 @@ function drawIcons() {
   if (!ui.share.hidden) {
     const shc = ui.share.firstElementChild.getContext('2d');
     shc.clearRect(0, 0, 36, 36);
-    shareIcon(shc, 18, 18, 30, S.boil);
+    shareIcon(shc, 18, 18, 32, S.boil);
   }
   if (!ui.flag.hidden) {
     const fc = ui.flag.firstElementChild.getContext('2d');
@@ -1295,11 +1303,14 @@ ui.later.addEventListener('click', () => {
 ui.share.addEventListener('click', share);
 ui.bake.addEventListener('click', bake);
 ui.flag.addEventListener('click', () => {
-  if (S.reported || !S.fortune) return;
-  S.reported = true;
+  if (!S.fortune) return;
+  S.reported = !S.reported;
+  ui.flag.setAttribute('aria-pressed', String(S.reported));
+  ui.flag.setAttribute('aria-label', S.reported ? 'Undo report' : 'Report this fortune');
   sfx.tap();
-  reportFortune(S.fortune.id);
-  toast('thanks, we will take a look');
+  reportFortune(S.fortune.id, !S.reported);
+  drawIcons();
+  toast(S.reported ? 'reported, tap again to undo' : 'report undone');
 });
 ui.sound.setAttribute('aria-pressed', String(!isMuted()));
 ui.sound.addEventListener('click', () => {

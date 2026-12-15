@@ -74,9 +74,11 @@ export async function bakeFortune(body, doodle, name) {
   return rpc('bake_fortune', { p_author: clientId(), p_body: body, p_doodle: doodle, p_name: name || null });
 }
 
-export async function reportFortune(id) {
+export async function reportFortune(id, undo = false) {
   if (id < 0) return;
-  try { await rpc('report_fortune', { p_fortune: id, p_reader: clientId() }); } catch (e) { console.warn(e.message); }
+  try {
+    await rpc(undo ? 'unreport_fortune' : 'report_fortune', { p_fortune: id, p_reader: clientId() });
+  } catch (e) { console.warn(e.message); }
 }
 
 export async function jarStats() {

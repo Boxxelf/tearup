@@ -544,10 +544,10 @@ export function soundIcon(ctx, x, y, size, boil, on) {
 }
 
 export function shareIcon(ctx, x, y, size, boil) {
-  const P = pen(ctx, x, y, size, { boil, seed: 57, lw: 1.3 });
-  P.path([[30, 42, 1], [20, 42, 1], [20, 88, 1], [80, 88, 1], [80, 42, 1], [70, 42, 1]], { smooth: false });
-  P.path([[50, 64], [50, 12]]);
-  P.path([[34, 28, 1], [50, 12, 1], [66, 28, 1]], { smooth: false });
+  const P = pen(ctx, x, y, size, { boil, seed: 57, lw: 1.9 });
+  P.path([[34, 44, 1], [20, 44, 1], [20, 88, 1], [80, 88, 1], [80, 44, 1], [66, 44, 1]], { smooth: false, amp: 0.4 });
+  P.path([[50, 66], [50, 10]], { amp: 0.4 });
+  P.path([[33, 27, 1], [50, 10, 1], [67, 27, 1]], { smooth: false, amp: 0.4 });
 }
 
 export function flagIcon(ctx, x, y, size, boil, active) {
