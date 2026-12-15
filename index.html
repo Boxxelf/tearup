@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-    <meta name="theme-color" content="#f3efe6">
+    <meta name="theme-color" content="#f6ece0">
     <meta name="description" content="Open a fortune cookie written by a stranger. Then bake one for the next.">
     <title>tear up</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M6 70 Q14 24 50 22 Q86 24 94 70 Q70 62 55 77 L45 77 Q32 62 6 70Z' fill='%23ecc07a' stroke='%231b1814' stroke-width='6' stroke-linejoin='round'/%3E%3C/svg%3E">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 25 Q55 10 66 12 Q76 16 84 36 L95 64 Q99 78 88 80 Q70 78 58 70 Q50 67 42 70 Q30 78 12 80 Q1 78 5 64 L16 36 Q24 16 34 12 Q45 10 50 25Z' fill='%23f3c27e' stroke='%23211b17' stroke-width='5' stroke-linejoin='round'/%3E%3Ccircle cx='41' cy='44' r='5' fill='%23211b17'/%3E%3Ccircle cx='59' cy='44' r='5' fill='%23211b17'/%3E%3C/svg%3E">
     <link rel="preload" href="./assets/fonts/gochi-hand.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="./styles.css">
   </head>
@@ -14,14 +14,19 @@
     <main class="stage">
       <canvas id="base" aria-hidden="true"></canvas>
       <canvas id="sheet" aria-hidden="true"></canvas>
-      <canvas id="fx" aria-label="Fortune cookie. Tap the bowl, tear the wrapper, snap the cookie, pull the fortune."></canvas>
+      <canvas id="fx" aria-label="Fortune cookie. Tap the bowl, tear the bag, snap the cookie, pull the fortune."></canvas>
     </main>
 
     <header class="bar">
       <span class="logo" id="logo" hidden>tear up</span>
-      <button class="icon-btn" id="hand-btn" type="button" aria-pressed="false" aria-label="Use your hand (camera)">
-        <canvas width="44" height="44"></canvas>
-      </button>
+      <div class="bar-btns">
+        <button class="icon-btn" id="sound-btn" type="button" aria-pressed="true" aria-label="Sound">
+          <canvas width="44" height="44"></canvas>
+        </button>
+        <button class="icon-btn" id="hand-btn" type="button" aria-pressed="false" aria-label="Use your hand (camera)">
+          <canvas width="44" height="44"></canvas>
+        </button>
+      </div>
     </header>
 
     <div class="bottom">

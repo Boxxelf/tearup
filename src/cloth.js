@@ -172,7 +172,7 @@ function applyGrab(sheet, strength) {
 }
 
 // Split the sheet in two along a line and fling both sides away.
-export function splitAndFling(sheet, a, b, power = 9) {
+export function splitAndFling(sheet, a, b, power = 9, spin = 0) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.hypot(dx, dy) || 1;
@@ -186,11 +186,24 @@ export function splitAndFling(sheet, a, b, power = 9) {
       sheet.brokenCount += 1;
     }
   }
+  // centroid of each side so the flaps can spin as they fly
+  const cen = { 1: { x: 0, y: 0, n: 0 }, '-1': { x: 0, y: 0, n: 0 } };
+  for (const p of sheet.particles) {
+    const c = cen[Math.sign(side(p)) || 1];
+    c.x += p.x; c.y += p.y; c.n += 1;
+  }
   for (const p of sheet.particles) {
     const s = Math.sign(side(p)) || 1;
+    const c = cen[s];
+    const cx = c.x / (c.n || 1);
+    const cy = c.y / (c.n || 1);
     const jitter = 0.7 + noise(p.u * 50, p.v * 50, 3) * 0.3;
-    p.oldX = p.x - nx * s * power * jitter;
-    p.oldY = p.y - ny * s * power * jitter + power * 0.4;
+    // spin: velocity perpendicular to the radius, opposite for each side
+    const w = spin * s;
+    const sx = -(p.y - cy) * w;
+    const sy = (p.x - cx) * w;
+    p.oldX = p.x - (nx * s * power * jitter + sx);
+    p.oldY = p.y - (ny * s * power * jitter + sy) + power * 0.55;
   }
   releaseGrab(sheet);
 }

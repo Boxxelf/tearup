@@ -1,9 +1,12 @@
-// Original doodle characters and props, drawn as boiling marker lines.
-import { ACCENT, INK, WHITE, clamp, draw, ellipseCtrl, hatch, inkDot, seeded } from './ink.js';
+// Drawings in the pen-and-ink cookie style: thin wobbly lines, scribbled ground shadows,
+// emphasis ticks, sparkles. Everything boils (redraws with new wobble a few times a second).
+import { ACCENT, INK, WHITE, clamp, draw, ellipseCtrl, hatch, inkDot, seeded, tracePts } from './ink.js';
 
-export const DOODLES = ['winner', 'star', 'cat', 'trophy', 'ghost', 'clover'];
+export const DOODLES = ['wow', 'love', 'sing', 'zen', 'peek', 'sleepy'];
+const LEGACY = { winner: 'sing', star: 'wow', cat: 'peek', trophy: 'love', ghost: 'sleepy', clover: 'zen' };
+export const poseName = (name) => LEGACY[name] || (DOODLES.includes(name) ? name : 'wow');
 
-function pen(ctx, x, y, size, o = {}) {
+export function pen(ctx, x, y, size, o = {}) {
   const rot = o.rot || 0;
   const sx = o.sx || 1;
   const sy = o.sy || 1;
@@ -14,7 +17,7 @@ function pen(ctx, x, y, size, o = {}) {
     const dy = ((p[1] - 50) / 100) * size * sy;
     return [x + dx * c - dy * s, y + dx * s + dy * c];
   };
-  const lw = clamp(size * 0.03, 1.6, 4.6) * (o.lw || 1);
+  const lw = clamp(size * 0.019, 1.3, 3.2) * (o.lw || 1);
   const boil = o.boil || 0;
   const seed0 = o.seed || 1;
   let k = 0;
@@ -33,7 +36,7 @@ function pen(ctx, x, y, size, o = {}) {
         width: lw * (p.w || 1),
         seed: seed0 * 13 + k,
         boil,
-        amp: (p.amp ?? 1) * clamp(size / 140, 0.45, 1.4),
+        amp: (p.amp ?? 1) * clamp(size / 160, 0.35, 1.2),
         smooth: p.smooth,
         color: p.color,
       });
@@ -44,333 +47,418 @@ function pen(ctx, x, y, size, o = {}) {
     dot(px, py, r, color = INK) {
       const q = tf([px, py]);
       k += 1;
-      inkDot(ctx, q[0], q[1], Math.max(1.3, (r / 100) * size), seed0 * 7 + k, boil, color);
+      inkDot(ctx, q[0], q[1], Math.max(0.9, (r / 100) * size), seed0 * 7 + k, boil, color);
     },
-    hatch(poly, p = {}) {
+    shadow(cx, cy, rx, ry) {
       k += 1;
-      hatch(ctx, poly, { gap: Math.max(3.2, size * 0.035), width: lw * 0.42, seed: seed0 + k, boil, ...p });
+      const r = seeded(seed0 * 3 + k + boil * 0.31);
+      const rows = 9;
+      ctx.save();
+      ctx.strokeStyle = INK;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < rows; i += 1) {
+        const f = (i / (rows - 1)) * 2 - 1;
+        const half = rx * Math.sqrt(Math.max(0, 1 - f * f)) * (0.85 + r() * 0.25);
+        const yy = cy + f * ry;
+        const a = tf([cx - half, yy + (r() - 0.5) * ry * 0.3]);
+        const b = tf([cx + half, yy + (r() - 0.5) * ry * 0.3]);
+        const m = tf([cx + (r() - 0.5) * rx * 0.3, yy + (r() - 0.5) * ry * 0.5]);
+        ctx.lineWidth = lw * (0.55 + (1 - Math.abs(f)) * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.quadraticCurveTo(m[0], m[1], b[0], b[1]);
+        ctx.stroke();
+      }
+      ctx.restore();
+    },
+    ticks(cx, cy, scale = 1, angle = -0.4) {
+      const flick = boil % 2 === 0 ? 1 : 0.85;
+      for (let i = -1; i <= 1; i += 1) {
+        const a = angle + i * 0.45;
+        const r0 = 4 * scale;
+        const r1 = (9 + (i === 0 ? 2 : 0)) * scale * flick;
+        this.path([[cx + Math.sin(a) * r0, cy - Math.cos(a) * r0], [cx + Math.sin(a) * r1, cy - Math.cos(a) * r1]], { w: 0.8, amp: 0.2 });
+      }
+    },
+    sparkle(cx, cy, r, fill = null) {
+      const pts = [];
+      for (let i = 0; i < 8; i += 1) {
+        const a = (i * Math.PI) / 4 - Math.PI / 2;
+        const rad = i % 2 === 0 ? r : r * 0.3;
+        pts.push([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, i % 2 === 0 ? 1 : 0]);
+      }
+      this.path(pts, { closed: true, fill, w: 0.75, amp: 0.2 });
+    },
+    heart(cx, cy, s, fill = ACCENT.heart) {
+      this.path([
+        [cx, cy + s * 0.9, 1], [cx - s, cy - s * 0.05], [cx - s * 0.92, cy - s * 0.72], [cx - s * 0.45, cy - s * 0.95],
+        [cx, cy - s * 0.45, 1], [cx + s * 0.45, cy - s * 0.95], [cx + s * 0.92, cy - s * 0.72], [cx + s, cy - s * 0.05],
+      ], { closed: true, fill, w: 0.9 });
     },
   };
 }
 
-function smile(P, x, y, w, depth = 4) {
-  P.path([[x - w, y], [x, y + depth], [x + w, y]], { w: 0.75 });
-}
+// ---------- the cookie character ----------
 
-// ---------- the six fortune doodles ----------
-
-export function winner(ctx, x, y, size, o = {}) {
-  const P = pen(ctx, x, y, size, o);
-  // legs in a wide lunge
-  P.path([[54, 62], [66, 72], [80, 80], [86, 84], [93, 92, 1], [96, 85], [89, 78], [74, 66], [62, 58]], { closed: true, fill: WHITE });
-  P.path([[39, 62], [30, 72], [23, 80], [21, 88], [13, 90], [12, 96, 1], [29, 96, 1], [31, 88], [37, 79], [50, 66]], { closed: true, fill: WHITE });
-  // hands
-  P.blob(27, 10, 4.2, 5.5, { fill: WHITE, w: 0.8 });
-  P.blob(73, 10, 4.2, 5.5, { fill: WHITE, w: 0.8 });
-  // black sweater with both arms raised
-  P.path([
-    [36, 67, 1], [35, 52], [32, 38], [25, 22], [22, 14], [31, 13], [37, 24], [44, 32],
-    [56, 32], [63, 24], [69, 13], [78, 14], [75, 22], [68, 38], [65, 52], [64, 67, 1],
-  ], { closed: true, fill: INK });
-  // head
-  P.blob(50, 35, 14, 12, { fill: WHITE, count: 10 });
-  for (let i = 0; i < 6; i += 1) P.path([[41.5 + i * 3.4, 25.5], [42 + i * 3.4, 29.5]], { w: 0.6, amp: 0.3 });
-  P.dot(44.5, 36, 1.4);
-  P.dot(55.5, 36, 1.4);
-  P.path([[47.5, 41], [52.5, 41.5]], { w: 0.6, amp: 0.2 });
-}
-
-export function star(ctx, x, y, size, o = {}) {
-  const P = pen(ctx, x, y, size, o);
-  const r = seeded(9);
-  const pts = [];
-  for (let i = 0; i < 10; i += 1) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5 + (r() - 0.5) * 0.12;
-    const rad = i % 2 === 0 ? 42 + r() * 6 : 18 + r() * 3;
-    pts.push([50 + Math.cos(a) * rad, 54 + Math.sin(a) * rad, 1]);
-  }
-  P.path(pts, { closed: true, fill: o.fill || WHITE, smooth: false });
-  P.dot(44, 52, 1.6);
-  P.dot(56, 52, 1.6);
-  P.path([[44, 58], [47, 63], [53, 63], [56, 58]], { closed: true, fill: INK, w: 0.7 });
-  // motion flicks
-  P.path([[10, 22], [18, 26]], { w: 0.7 });
-  P.path([[8, 30], [15, 32]], { w: 0.7 });
-}
-
-export function cat(ctx, x, y, size, o = {}) {
-  const P = pen(ctx, x, y, size, o);
-  P.path([[70, 88], [84, 86], [90, 74], [86, 64], [80, 66], [83, 74], [78, 80], [68, 80]], { closed: true, fill: WHITE });
-  P.path([[33, 46], [28, 62], [26, 80], [28, 93, 1], [72, 93, 1], [74, 80], [72, 62], [67, 46]], { closed: true, fill: WHITE });
-  P.path([[42, 93], [42, 80]], { w: 0.8 });
-  P.path([[58, 93], [58, 80]], { w: 0.8 });
-  P.path([[26, 38], [24, 26], [28, 7, 1], [39, 19], [50, 17], [61, 19], [72, 7, 1], [76, 26], [74, 38], [66, 48], [50, 51], [34, 48]], { closed: true, fill: WHITE });
-  P.dot(41, 31, 1.7);
-  P.dot(59, 31, 1.7);
-  P.path([[45, 39], [47.5, 42], [50, 39.5], [52.5, 42], [55, 39]], { w: 0.65, amp: 0.3 });
-  P.path([[16, 33], [34, 36]], { w: 0.55 });
-  P.path([[17, 40], [34, 39.5]], { w: 0.55 });
-  P.path([[84, 33], [66, 36]], { w: 0.55 });
-  P.path([[83, 40], [66, 39.5]], { w: 0.55 });
-}
-
-export function trophy(ctx, x, y, size, o = {}) {
-  const P = pen(ctx, x, y, size, o);
-  P.path([[29, 20], [15, 19], [13, 31], [21, 42], [33, 46]], { w: 1 });
-  P.path([[71, 20], [85, 19], [87, 31], [79, 42], [67, 46]], { w: 1 });
-  P.path([[44, 56, 1], [56, 56, 1], [57, 71, 1], [43, 71, 1]], { closed: true, fill: WHITE, smooth: false });
-  P.path([[31, 71, 1], [69, 71, 1], [71, 88, 1], [29, 88, 1]], { closed: true, fill: INK, smooth: false });
-  P.path([[25, 13, 1], [75, 13, 1], [73, 32], [65, 49], [55, 57], [45, 57], [35, 49], [27, 32]], { closed: true, fill: o.fill || WHITE });
-  P.dot(42, 30, 1.6);
-  P.dot(58, 30, 1.6);
-  smile(P, 50, 37, 6, 5);
-  P.path([[84, 4], [84, 12]], { w: 0.7 });
-  P.path([[80, 8], [88, 8]], { w: 0.7 });
-  P.path([[12, 52], [12, 58]], { w: 0.6 });
-  P.path([[9, 55], [15, 55]], { w: 0.6 });
-}
-
-export function ghost(ctx, x, y, size, o = {}) {
-  const P = pen(ctx, x, y, size, o);
-  P.path([
-    [50, 10], [66, 13], [75, 28], [77, 44], [90, 40], [95, 46], [80, 58], [80, 74], [88, 88],
-    [74, 86], [64, 91], [54, 84], [44, 91], [34, 85], [22, 88], [25, 72], [22, 58], [6, 50],
-    [8, 43], [23, 45], [24, 28], [34, 14],
-  ], { closed: true, fill: WHITE });
-  P.dot(42, 34, 1.7);
-  P.dot(57, 34, 1.7);
-  P.blob(49.5, 45, 3.6, 4.6, { fill: INK, w: 0.6 });
-}
-
-export function clover(ctx, x, y, size, o = {}) {
-  const P = pen(ctx, x, y, size, o);
-  P.path([[50, 60], [53, 78], [62, 96]], { w: 1.1 });
-  const leaf = (cx, cy, a) => {
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    const pts = [[0, 6, 1], [-15, -3], [-19, -18], [-9, -27], [0, -20, 1], [9, -27], [19, -18], [15, -3]];
-    P.path(pts.map(([px, py, k]) => [cx + px * c - py * s, cy + px * s + py * c, k]), { closed: true, fill: o.fill || WHITE });
-  };
-  leaf(50, 38, 0);
-  leaf(56, 44, Math.PI / 2);
-  leaf(50, 50, Math.PI);
-  leaf(44, 44, -Math.PI / 2);
-  P.blob(50, 44, 9, 8.5, { fill: WHITE, w: 0.8 });
-  P.dot(47, 43, 1.3);
-  P.dot(53, 43, 1.3);
-  P.path([[48, 47], [52, 47]], { w: 0.5, amp: 0.2 });
-}
-
-export const DOODLE_FNS = { winner, star, cat, trophy, ghost, clover };
-
-export function doodle(ctx, name, x, y, size, o) {
-  (DOODLE_FNS[name] || star)(ctx, x, y, size, o);
-}
-
-// ---------- props ----------
-
-// Cookie silhouette in local 0..100 space (used for hit tests and for splitting).
-export const COOKIE_OUTLINE = [
-  [4, 68, 1], [9, 46], [22, 30], [38, 22], [52, 21], [66, 24], [80, 33], [91, 48], [96, 68, 1],
-  [80, 63], [64, 65], [55, 77, 1], [45, 77, 1], [36, 65], [20, 63],
+export const BODY = [
+  [50, 25, 1], [54, 16], [60, 11.5], [67, 12.5], [74, 19], [81, 32], [88, 49], [95, 65], [96.5, 73], [91, 79],
+  [80, 78.5], [68, 74], [58, 69.5], [50, 68], [42, 69.5], [32, 74], [20, 78.5], [9, 79], [3.5, 73], [5, 65],
+  [12, 49], [19, 32], [26, 19], [33, 12.5], [40, 11.5], [46, 16],
 ];
 
-export function cookie(ctx, x, y, size, o = {}) {
-  const P = pen(ctx, x, y, size, o);
-  const base = o.golden ? ACCENT.gold : ACCENT.cookie;
-  P.path(COOKIE_OUTLINE, { closed: true, fill: base, w: 1.05 });
-  // the folded half, shaded
-  const shade = P.path([[55, 76, 1], [64, 65], [80, 63], [96, 68, 1], [88, 52], [74, 40], [60, 38], [54, 50], [53, 64]], { closed: true, fill: ACCENT.cookieDeep, stroke: false });
-  P.hatch(shade, { angle: -0.55 });
-  P.path([[56, 24], [60, 36], [54, 52], [53, 64], [55, 76]], { w: 0.85 });
-  P.path([[60, 37], [74, 40], [88, 52], [96, 67]], { w: 0.75 });
-  P.path([[10, 60], [22, 56]], { w: 0.5 });
-  const r = seeded(4);
-  for (let i = 0; i < 6; i += 1) {
-    const sx = 14 + r() * 36;
-    const sy = 32 + r() * 22;
-    if (Math.hypot(sx - 32, sy - 48) < 12) continue;
-    P.path([[sx, sy], [sx + 2.5, sy + 0.4]], { w: 0.5, amp: 0.1 });
+const SPECKS = [
+  [18, 50], [13, 62], [23, 42], [20, 58], [10, 70], [26, 66], [17, 73], [29, 52], [26, 33], [32, 24], [33, 72],
+];
+
+const POSES = {
+  wow: { legs: 'sit', arms: 'mouth', eyes: 'googly', mouth: 'smile', look: [0.15, -0.55], fx: 'ticks', slip: 'side' },
+  love: { legs: 'stand', arms: 'heart', eyes: 'googly', mouth: 'smile', look: [0.1, -0.85], fx: 'heart', slip: 'side' },
+  sing: { legs: 'pants', arms: 'sing', eyes: 'happy', mouth: 'open', fx: 'sparkles', slip: 'ribbon' },
+  zen: { legs: 'cross', arms: 'zen', eyes: 'calm', mouth: 'smile', fx: 'ticks', slip: 'left' },
+  peek: { legs: 'none', arms: 'ledge', eyes: 'side', mouth: 'smirk', look: [0.9, 0.1], fx: 'ticks', slip: 'left' },
+  sleepy: { legs: 'sit', arms: 'down', eyes: 'sleep', mouth: 'o', fx: 'zzz', slip: 'side' },
+  nervous: { legs: 'stand', arms: 'clutch', eyes: 'googly', mouth: 'wavy', look: [0, 0], fx: 'sweat', slip: 'side', brows: true },
+  idle: { legs: 'stand', arms: 'down', eyes: 'googly', mouth: 'smile', look: [0, 0], fx: null, slip: 'side' },
+  split: { legs: 'none', arms: 'none', eyes: 'googly', mouth: 'o', look: [0, 0], fx: null, slip: 'none', inward: true },
+};
+
+// (x, y) is the center of a 100 x 100 box. Feet sit near y = 92.
+export function cookieGuy(ctx, x, y, size, o = {}) {
+  const pose = POSES[o.pose] || POSES.idle;
+  const t = o.t || 0;
+  const phase = o.phase ?? (o.seed || 1) * 1.7;
+  const breathe = o.still ? 0 : Math.sin(t * 2.4 + phase) * 0.025;
+  const sy = (1 + breathe) * (o.sy || 1);
+  const sx = (1 - breathe * 0.6) * (o.sx || 1);
+  const P = pen(ctx, x, y + (1 - sy) * size * 0.4, size, { ...o, sx, sy });
+  const cookieFill = o.golden ? ACCENT.gold : ACCENT.cookie;
+  const blink = !o.still && ((t * 0.55 + phase * 0.13) % 3.4) < 0.13;
+  const look = o.look || pose.look || [0, 0];
+
+  if (pose.legs !== 'none' && o.shadow !== false) P.shadow(50, 95, 30, 2.6);
+
+  // legs (behind the body)
+  if (pose.legs === 'stand') {
+    P.path([[40, 72], [39, 87], [45, 87], [46, 71]], { closed: true, fill: WHITE });
+    P.path([[54, 71], [55, 87], [61, 87], [60, 72]], { closed: true, fill: WHITE });
+    P.blob(40, 89.5, 6.5, 3.6, { fill: WHITE });
+    P.blob(60, 89.5, 6.5, 3.6, { fill: WHITE });
+  } else if (pose.legs === 'pants') {
+    P.path([[45, 70, 1], [36, 79], [25, 91], [33, 95, 1], [43, 83], [50, 75, 1]], { closed: true, fill: INK });
+    P.path([[55, 70, 1], [64, 79], [77, 91], [69, 95, 1], [57, 83], [50, 75, 1]], { closed: true, fill: INK });
+    P.blob(27, 95, 5, 2.6, { fill: WHITE, w: 0.8 });
+    P.blob(75, 95, 5, 2.6, { fill: WHITE, w: 0.8 });
   }
-  if (o.slipTip) {
-    P.path([[47, 72, 1], [55, 71, 1], [57, 86, 1], [49, 87, 1]], { closed: true, fill: WHITE, w: 0.8, smooth: false });
+
+  // fortune slip behind the body
+  if (pose.slip === 'side') {
+    P.path([[72, 52, 1], [96, 44, 1], [98, 55, 1], [74, 62, 1]], { closed: true, fill: WHITE, smooth: false, w: 0.9 });
+  } else if (pose.slip === 'left') {
+    P.path([[28, 52, 1], [4, 46, 1], [2, 57, 1], [26, 62, 1]], { closed: true, fill: WHITE, smooth: false, w: 0.9 });
+  } else if (pose.slip === 'ribbon') {
+    const top = [];
+    const bot = [];
+    for (let k = 0; k <= 7; k += 1) {
+      const px = 62 + k * 7.5;
+      const py = 36 - k * 4.2 + Math.sin(t * 3.4 - k * 1.1) * 5;
+      top.push([px, py - 4.2]);
+      bot.push([px, py + 4.2]);
+    }
+    P.path(top.concat(bot.reverse()), { closed: true, fill: WHITE, w: 0.85 });
   }
-  const face = o.face || 'sleep';
-  if (face === 'sleep') {
-    P.path([[21, 42], [24.5, 45.5], [28, 42]], { w: 0.75 });
-    P.path([[36, 42], [39.5, 45.5], [43, 42]], { w: 0.75 });
-    P.path([[30, 52], [34, 52]], { w: 0.6 });
-  } else if (face === 'worried') {
-    P.dot(24.5, 43, 1.8);
-    P.dot(39.5, 43, 1.8);
-    P.path([[19, 36], [27, 38]], { w: 0.6 });
-    P.path([[45, 36], [37, 38]], { w: 0.6 });
-    P.blob(32, 52, 2.6, 3.3, { fill: INK, w: 0.5 });
-  } else if (face === 'happy') {
-    P.dot(24.5, 43, 1.8);
-    P.dot(39.5, 43, 1.8);
-    P.path([[27, 49], [30, 54], [34, 54], [37, 49]], { closed: true, fill: INK, w: 0.6 });
+
+  // body, clipped above the ledge when peeking
+  ctx.save();
+  if (pose.legs === 'none' && o.pose === 'peek') {
+    const a = P.tf([-40, -40]);
+    const b = P.tf([140, 66]);
+    ctx.beginPath();
+    ctx.rect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+    ctx.clip();
+  }
+  P.path(BODY, { closed: true, fill: cookieFill });
+  P.path([[50, 25], [49.4, 31], [50, 36]], { w: 0.8 });
+  for (const [sx0, sy0] of SPECKS) {
+    P.dot(sx0, sy0, 0.75);
+    P.dot(100 - sx0, sy0 + 0.6, 0.75);
+  }
+
+  // face
+  const ex = 41.5;
+  const ey = 43;
+  const eyeR = 7.2;
+  if (pose.eyes === 'googly' || pose.eyes === 'side') {
+    if (blink) {
+      P.path([[ex - 6, ey + 1], [ex, ey + 3.5], [ex + 6, ey + 1]], { w: 0.9 });
+      P.path([[100 - ex - 6, ey + 1], [100 - ex, ey + 3.5], [100 - ex + 6, ey + 1]], { w: 0.9 });
+    } else {
+      const lx = clamp(look[0], -1, 1) * 2.8;
+      const ly = clamp(look[1], -1, 1) * 2.8;
+      const lids = pose.eyes === 'side';
+      for (const [cx, inward] of [[ex, 1], [100 - ex, -1]]) {
+        P.blob(cx, ey, eyeR, eyeR * (lids ? 0.8 : 1), { fill: WHITE, w: 0.95, count: 10 });
+        const ix = pose.inward ? inward * 2.6 : lx;
+        P.dot(cx + ix, ey + (pose.inward ? 0.5 : ly), 3.6);
+        if (lids) P.path([[cx - eyeR, ey - 2], [cx + eyeR, ey - 2.5]], { w: 0.9 });
+      }
+    }
+  } else if (pose.eyes === 'happy') {
+    P.path([[ex - 5, ey + 2], [ex, ey - 3], [ex + 5, ey + 2]], { w: 0.95 });
+    P.path([[100 - ex - 5, ey + 2], [100 - ex, ey - 3], [100 - ex + 5, ey + 2]], { w: 0.95 });
+  } else if (pose.eyes === 'calm' || pose.eyes === 'sleep') {
+    const d = pose.eyes === 'sleep' ? 2.5 : 3.5;
+    P.path([[ex - 5, ey], [ex, ey + d], [ex + 5, ey]], { w: 0.95 });
+    P.path([[100 - ex - 5, ey], [100 - ex, ey + d], [100 - ex + 5, ey]], { w: 0.95 });
+  }
+  if (pose.brows) {
+    P.path([[ex - 6, ey - 11], [ex + 4, ey - 8.5]], { w: 0.85 });
+    P.path([[100 - ex + 6, ey - 11], [100 - ex - 4, ey - 8.5]], { w: 0.85 });
+  }
+  const my = 53.5;
+  if (pose.mouth === 'smile') P.path([[47.5, my], [50, my + 2.4], [52.5, my]], { w: 0.85 });
+  else if (pose.mouth === 'smirk') P.path([[49, my], [52, my + 1.6], [55, my - 0.6]], { w: 0.85 });
+  else if (pose.mouth === 'o') P.blob(50, my + 0.5, 1.8, 2.3, { fill: INK, w: 0.6 });
+  else if (pose.mouth === 'open') {
+    const open = 1 + Math.sin(t * 5) * 0.18;
+    P.blob(50, my + 1, 3.4, 4.6 * open, { fill: INK, w: 0.6 });
+  } else if (pose.mouth === 'wavy') P.path([[46, my + 1], [48, my - 0.6], [50, my + 1], [52, my - 0.6], [54, my + 1]], { w: 0.8, amp: 0.2 });
+  ctx.restore();
+
+  // arms and hands (in front)
+  const hand = (hx, hy, r = 4.2) => P.blob(hx, hy, r, r * 0.9, { fill: WHITE, w: 0.9 });
+  const arm = (pts, wid = 2.6) => {
+    const left = [];
+    const right = [];
+    pts.forEach((p, i) => {
+      const a = pts[Math.max(0, i - 1)];
+      const b = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const l = Math.hypot(dx, dy) || 1;
+      left.push([p[0] - (dy / l) * wid, p[1] + (dx / l) * wid]);
+      right.push([p[0] + (dy / l) * wid, p[1] - (dx / l) * wid]);
+    });
+    P.path(left.concat(right.reverse()), { closed: true, fill: ACCENT.cookie, w: 0.85 });
+  };
+  if (pose.arms === 'mouth') {
+    hand(45.5, 61.5, 4.4);
+    hand(54.5, 61.5, 4.4);
+    P.path([[44, 60], [46, 62.5]], { w: 0.6, amp: 0.1 });
+    P.path([[56, 60], [54, 62.5]], { w: 0.6, amp: 0.1 });
+  } else if (pose.arms === 'heart') {
+    P.heart(50, 63, 8 * (1 + Math.sin(t * 6) * 0.06), INK);
+    hand(41, 64);
+    hand(59, 64);
+  } else if (pose.arms === 'sing') {
+    const wave = Math.sin(t * 3.2) * 0.25;
+    const sxp = 16;
+    const syp = 50;
+    const hx = sxp - Math.cos(0.7 + wave) * 15;
+    const hy = syp - Math.sin(0.7 + wave) * 15;
+    arm([[sxp + 4, syp + 4], [sxp - 2, syp - 2], [hx, hy]]);
+    hand(hx, hy, 4.6);
+    arm([[78, 60], [70, 66], [60, 63]]);
+    hand(59, 62);
+  } else if (pose.arms === 'zen') {
+    arm([[20, 64], [15, 72], [14, 79]]);
+    arm([[80, 64], [85, 72], [86, 79]]);
+    P.blob(14, 81, 3.4, 3.4, { w: 0.9 });
+    P.blob(86, 81, 3.4, 3.4, { w: 0.9 });
+  } else if (pose.arms === 'ledge') {
+    hand(36, 64.5, 4.6);
+    hand(64, 64.5, 4.6);
+    P.path([[2, 67], [98, 67.5]], { w: 1.1 });
+  } else if (pose.arms === 'clutch') {
+    const j = Math.sin(t * 30) * 0.5;
+    hand(40 + j, 64);
+    hand(60 - j, 64);
+  } else if (pose.arms === 'down') {
+    hand(13, 76);
+    hand(87, 76);
+  }
+
+  // legs in front
+  if (pose.legs === 'sit') {
+    P.blob(42, 83, 7.5, 9, { fill: WHITE });
+    P.blob(58, 83, 7.5, 9, { fill: WHITE });
+  } else if (pose.legs === 'cross') {
+    P.path([[18, 84], [32, 77], [50, 81], [68, 77], [82, 84], [74, 93], [50, 89], [26, 93]], { closed: true, fill: WHITE });
+    P.path([[34, 80], [55, 90]], { w: 0.8 });
+    P.path([[66, 80], [46, 89]], { w: 0.8 });
+  }
+
+  // little extras
+  if (o.fx === false) return;
+  if (pose.fx === 'ticks') P.ticks(76, 8, 1.1, 0.35);
+  if (pose.fx === 'heart') {
+    const bob = Math.sin(t * 2.6) * 2;
+    P.heart(70, 2 + bob, 4.5, ACCENT.heart);
+    P.ticks(30, 12, 0.9, -0.5);
+  }
+  if (pose.fx === 'sparkles') {
+    const tw = 0.75 + Math.abs(Math.sin(t * 3)) * 0.35;
+    P.sparkle(84, 14, 5 * tw);
+    P.sparkle(92, 66, 3.5 * (1.8 - tw));
+  }
+  if (pose.fx === 'zzz') {
+    for (let i = 0; i < 3; i += 1) {
+      const life = (t * 0.45 + i / 3) % 1;
+      const zx = 66 + life * 14 + i * 2;
+      const zy = 22 - life * 22;
+      const zs = 3 + life * 2.5;
+      ctx.save();
+      ctx.globalAlpha = Math.sin(life * Math.PI);
+      P.path([[zx - zs, zy - zs, 1], [zx + zs, zy - zs, 1], [zx - zs, zy + zs, 1], [zx + zs, zy + zs, 1]], { smooth: false, w: 0.85, amp: 0.2 });
+      ctx.restore();
+    }
+  }
+  if (pose.fx === 'sweat') {
+    const drip = (t * 1.2) % 1;
+    P.path([[80, 20 + drip * 6, 1], [77, 26 + drip * 6], [80, 29 + drip * 6], [83, 26 + drip * 6]], { closed: true, fill: ACCENT.blue, w: 0.75 });
+    P.path([[86, 30, 1], [84, 34], [86, 36], [88, 34]], { closed: true, fill: ACCENT.blue, w: 0.7 });
   }
 }
 
-// Wrapper packet drawn into a canvas of w x h (with transparent margins).
-export function packet(ctx, w, h, o = {}) {
+export function doodle(ctx, name, x, y, size, o = {}) {
+  cookieGuy(ctx, x, y, size, { ...o, pose: poseName(name) });
+}
+
+// ---------- the plastic bag ----------
+
+export function bag(ctx, w, h, o = {}) {
   const tier = o.tier || 'common';
-  const dark = tier === 'fresh';
-  const body = dark ? INK : WHITE;
-  const line = dark ? WHITE : INK;
-  const mx = w * 0.04;
-  const my = h * 0.08;
-  const left = mx;
-  const right = w - mx;
-  const top = my;
-  const bottom = h - my;
-  const teeth = 9;
-  const ctrl = [];
-  ctrl.push([left + w * 0.06, top, 1]);
-  ctrl.push([right - w * 0.06, top, 1]);
-  for (let i = 0; i <= teeth; i += 1) {
-    const yy = top + ((bottom - top) * i) / teeth;
-    ctrl.push([i % 2 === 0 ? right - w * 0.035 : right, yy, 1]);
-  }
-  ctrl.push([right - w * 0.06, bottom, 1]);
-  ctrl.push([left + w * 0.06, bottom, 1]);
-  for (let i = teeth; i >= 0; i -= 1) {
-    const yy = top + ((bottom - top) * i) / teeth;
-    ctrl.push([i % 2 === 0 ? left + w * 0.035 : left, yy, 1]);
-  }
-  const lw = clamp(w * 0.009, 2.2, 4.2);
   const boil = o.boil || 0;
-  draw(ctx, ctrl, { closed: true, fill: body, color: line, width: lw, seed: 3, boil, smooth: false, amp: 1.2 });
-  // crimp ticks
-  for (const sx of [left + w * 0.075, right - w * 0.075]) {
-    draw(ctx, [[sx, top + 6], [sx + 1, bottom - 6]], { color: line, width: lw * 0.55, seed: sx, boil });
-    for (let i = 0; i < 6; i += 1) {
-      const yy = top + ((bottom - top) * (i + 0.5)) / 6;
-      const dir = sx < w / 2 ? -1 : 1;
-      draw(ctx, [[sx + dir * 3, yy], [sx + dir * w * 0.03, yy + 2]], { color: line, width: lw * 0.45, seed: sx + i, boil, amp: 0.3 });
+  const lw = clamp(w * 0.0065, 1.6, 2.8);
+  const teeth = Math.max(10, Math.round(w / 20));
+  const zig = (y0, amp, flip) => {
+    const pts = [];
+    for (let i = 0; i <= teeth * 2; i += 1) {
+      const x0 = w * 0.06 + ((w * 0.88) * i) / (teeth * 2);
+      pts.push([x0, y0 + (i % 2 === 0 ? 0 : amp * (flip ? -1 : 1)), 1]);
     }
-  }
-  // inner label frame
-  const lx0 = w * 0.17;
-  const lx1 = w * 0.83;
-  const ly0 = h * 0.24;
-  const ly1 = h * 0.76;
-  draw(ctx, [[lx0, ly0, 1], [lx1, ly0, 1], [lx1, ly1, 1], [lx0, ly1, 1]], { closed: true, color: line, width: lw * 0.6, seed: 8, boil, smooth: false, amp: 0.9 });
-  // little cookie mascot on the label
-  const cs = h * 0.5;
-  cookie(ctx, w * 0.33, h * 0.52, cs, { boil, face: 'sleep', seed: 2, golden: tier === 'golden', lw: 0.9 });
-  // wordmark
+    return pts;
+  };
+  const top = zig(h * 0.05, h * 0.02, false);
+  const bottom = zig(h * 0.95, h * 0.02, true).reverse();
+  const outline = [
+    ...top,
+    [w * 0.94, h * 0.16, 1], [w * 0.962, h * 0.5], [w * 0.94, h * 0.84, 1],
+    ...bottom,
+    [w * 0.06, h * 0.84, 1], [w * 0.038, h * 0.5], [w * 0.06, h * 0.16, 1],
+  ];
+  const sealColor = tier === 'golden' ? 'rgba(244, 201, 74, 0.8)' : tier === 'fresh' ? 'rgba(224, 83, 61, 0.78)' : 'rgba(150, 190, 230, 0.7)';
+  const body = draw(ctx, outline, { closed: true, fill: ACCENT.plastic, stroke: false, seed: 3, boil, amp: 0.8 });
+  // seal bands
   ctx.save();
-  ctx.fillStyle = line;
-  ctx.font = `${Math.round(h * 0.2)}px "Gochi Hand", "Comic Sans MS", cursive`;
-  ctx.textBaseline = 'middle';
-  ctx.translate(w * 0.5, h * 0.5);
-  ctx.rotate(-0.04);
-  ctx.fillText('tear up', 0, 0);
+  tracePts(ctx, body, true);
+  ctx.clip();
+  ctx.fillStyle = sealColor;
+  ctx.fillRect(0, 0, w, h * 0.155);
+  ctx.fillRect(0, h * 0.845, w, h * 0.2);
   ctx.restore();
-  // dotted tear guide
-  ctx.save();
-  ctx.strokeStyle = line;
-  ctx.lineWidth = lw * 0.45;
-  ctx.setLineDash([lw * 1.4, lw * 2.2]);
-  ctx.beginPath();
-  ctx.moveTo(w * 0.5, h * 0.67);
-  ctx.lineTo(w * 0.78, h * 0.67);
-  ctx.stroke();
-  ctx.restore();
-  if (tier === 'golden') {
-    sticker(ctx, w * 0.84, h * 0.22, h * 0.32, boil, ACCENT.gold);
+  draw(ctx, outline, { closed: true, width: lw, seed: 3, boil, amp: 0.8 });
+  for (const yy of [0.11, 0.135, 0.155, 0.845, 0.865, 0.89]) {
+    draw(ctx, [[w * 0.06, h * yy], [w * 0.5, h * yy + 0.6], [w * 0.94, h * yy]], { width: lw * (yy === 0.155 || yy === 0.845 ? 0.9 : 0.5), seed: yy * 100, boil, amp: 0.5 });
   }
-  if (tier === 'fresh') {
-    stamp(ctx, w * 0.84, h * 0.2, h * 0.3, boil);
-  }
+  // crinkles in the corners
+  const r = seeded(17);
+  const crinkle = (cx, cy, dx, dy, n) => {
+    for (let i = 0; i < n; i += 1) {
+      const ox = cx + (r() - 0.5) * w * 0.06;
+      const oy = cy + (r() - 0.5) * h * 0.06;
+      const len = 0.5 + r() * 0.6;
+      draw(ctx, [[ox, oy], [ox + dx * len, oy + dy * len]], { width: lw * 0.45, seed: i + cx, boil, amp: 0.3 });
+    }
+  };
+  crinkle(w * 0.12, h * 0.22, w * 0.08, h * 0.06, 3);
+  crinkle(w * 0.86, h * 0.22, -w * 0.08, h * 0.06, 3);
+  crinkle(w * 0.12, h * 0.78, w * 0.08, -h * 0.06, 3);
+  crinkle(w * 0.86, h * 0.78, -w * 0.08, -h * 0.06, 3);
+  crinkle(w * 0.75, h * 0.2, -w * 0.1, h * 0.02, 2);
+  // glints
+  const glint = (cx, cy, len, wid, a) => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const pts = ellipseCtrl(0, 0, wid, len, 10).map(([px, py]) => [cx + px * c - py * s, cy + px * s + py * c]);
+    draw(ctx, pts, { closed: true, fill: 'rgba(255,255,255,0.92)', width: lw * 0.6, seed: cx, boil, amp: 0.3 });
+  };
+  glint(w * 0.16, h * 0.34, h * 0.1, w * 0.022, 0.35);
+  glint(w * 0.84, h * 0.68, h * 0.07, w * 0.018, 0.35);
+  // tear notch on the top seal
+  draw(ctx, [[w * 0.86, h * 0.04], [w * 0.875, h * 0.075], [w * 0.89, h * 0.04]], { width: lw, seed: 77, boil, amp: 0.2 });
+  if (tier === 'golden') sticker(ctx, w * 0.2, h * 0.24, h * 0.13, boil, ACCENT.gold);
+  if (tier === 'fresh') stamp(ctx, w * 0.78, h * 0.76, h * 0.14, boil);
 }
 
 export function sticker(ctx, x, y, size, boil, color) {
-  draw(ctx, ellipseCtrl(x, y, size / 2, size / 2, 10), { closed: true, fill: color, width: clamp(size * 0.05, 1.6, 3.4), seed: 71, boil });
-  const P = pen(ctx, x, y, size * 0.62, { boil, seed: 5, lw: 0.8 });
-  const pts = [];
-  for (let i = 0; i < 10; i += 1) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5;
-    const rad = i % 2 === 0 ? 44 : 19;
-    pts.push([50 + Math.cos(a) * rad, 52 + Math.sin(a) * rad, 1]);
-  }
-  P.path(pts, { closed: true, fill: WHITE, smooth: false });
+  draw(ctx, ellipseCtrl(x, y, size / 2, size / 2, 10), { closed: true, fill: color, width: clamp(size * 0.05, 1.4, 2.8), seed: 71, boil });
+  const P = pen(ctx, x, y, size * 0.75, { boil, seed: 5, lw: 0.8 });
+  P.sparkle(50, 50, 34, WHITE);
 }
 
 export function stamp(ctx, x, y, size, boil) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(-0.22);
-  draw(ctx, ellipseCtrl(0, 0, size * 0.62, size * 0.42, 11), { closed: true, color: ACCENT.red, width: clamp(size * 0.06, 2, 3.6), seed: 91, boil });
+  ctx.rotate(-0.2);
+  draw(ctx, ellipseCtrl(0, 0, size * 0.75, size * 0.48, 11), { closed: true, color: ACCENT.red, width: clamp(size * 0.06, 1.6, 3), seed: 91, boil });
   ctx.fillStyle = ACCENT.red;
-  ctx.font = `${Math.round(size * 0.36)}px "Gochi Hand", "Comic Sans MS", cursive`;
+  ctx.font = `${Math.round(size * 0.42)}px "Gochi Hand", "Comic Sans MS", cursive`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('FRESH', 0, 1);
   ctx.restore();
 }
 
+function miniBag(ctx, w, h, boil, seed) {
+  const lw = clamp(w * 0.022, 1.1, 2);
+  const teeth = 5;
+  const pts = [];
+  for (let i = 0; i <= teeth * 2; i += 1) pts.push([w * 0.06 + (w * 0.88 * i) / (teeth * 2), i % 2 ? h * 0.06 : 0, 1]);
+  pts.push([w * 0.95, h * 0.5]);
+  for (let i = teeth * 2; i >= 0; i -= 1) pts.push([w * 0.06 + (w * 0.88 * i) / (teeth * 2), i % 2 ? h * 0.94 : h, 1]);
+  pts.push([w * 0.05, h * 0.5]);
+  draw(ctx, pts, { closed: true, fill: 'rgba(255,252,246,0.9)', width: lw, seed, boil, amp: 0.4 });
+  const P = pen(ctx, w / 2, h * 0.56, h * 0.62, { boil, seed: seed + 1, lw: 0.7 });
+  P.path(BODY, { closed: true, fill: ACCENT.cookie, w: 0.9 });
+  draw(ctx, [[w * 0.07, h * 0.14], [w * 0.93, h * 0.14]], { width: lw * 0.6, seed: seed + 2, boil, amp: 0.2 });
+  draw(ctx, [[w * 0.07, h * 0.86], [w * 0.93, h * 0.86]], { width: lw * 0.6, seed: seed + 3, boil, amp: 0.2 });
+}
+
 export function bowl(ctx, x, y, size, o = {}) {
   const P = pen(ctx, x, y, size, o);
   const boil = o.boil || 0;
-  // packets peeking out of the bowl
+  P.shadow(50, 94, 34, 2.4);
   const r = seeded(12);
-  const peeks = [[24, 38, -0.5], [40, 30, -0.15], [58, 31, 0.2], [74, 39, 0.55], [49, 40, 0.05]];
+  const peeks = [[27, 36, -0.45], [42, 28, -0.12], [59, 29, 0.22], [73, 37, 0.5], [50, 39, 0.04]];
   for (const [px, py, rot] of peeks) {
     const q = P.tf([px, py]);
-    const pw = size * 0.3;
-    const ph = pw * 0.44;
+    const bw = size * 0.25;
+    const bh = bw * 1.05;
     ctx.save();
     ctx.translate(q[0], q[1]);
     ctx.rotate(rot + (o.shake || 0) * (r() - 0.5) * 0.6);
-    ctx.translate(-pw / 2, -ph / 2);
-    miniPacket(ctx, pw, ph, boil, r() * 50);
+    ctx.translate(-bw / 2, -bh / 2);
+    miniBag(ctx, bw, bh, boil, Math.floor(r() * 50));
     ctx.restore();
   }
-  // bowl body
-  const bodyPts = P.path([[8, 46, 1], [92, 46, 1], [88, 62], [78, 78], [62, 87], [38, 87], [22, 78], [12, 62]], { closed: true, fill: WHITE, w: 1.15 });
-  // checker band
+  P.path([[8, 47, 1], [92, 47, 1], [88, 63], [78, 78], [62, 87], [38, 87], [22, 78], [12, 63]], { closed: true, fill: WHITE, w: 1.1 });
   ctx.save();
-  const band = P.path([[11, 54, 1], [89, 54, 1], [85, 66, 1], [15, 66, 1]], { closed: true, stroke: false, smooth: false });
-  ctx.beginPath();
-  band.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-  ctx.closePath();
-  ctx.clip();
-  const cell = size * 0.06;
-  const a = P.tf([8, 54]);
-  ctx.fillStyle = ACCENT.blue;
-  for (let i = 0; i < 20; i += 1) {
-    for (let j = 0; j < 3; j += 1) {
-      if ((i + j) % 2 === 0) ctx.fillRect(a[0] + i * cell, a[1] + j * cell, cell, cell);
-    }
-  }
+  const band = P.path([[11, 55, 1], [89, 55, 1], [86, 64, 1], [14, 64, 1]], { closed: true, stroke: false, smooth: false });
+  tracePts(ctx, band, true);
+  ctx.fillStyle = ACCENT.red;
+  ctx.globalAlpha = 0.85;
+  ctx.fill();
   ctx.restore();
-  P.path([[11, 54], [89, 54]], { w: 0.7 });
-  P.path([[15, 66], [85, 66]], { w: 0.7 });
-  // face
-  P.dot(42, 74, 1.4);
-  P.dot(58, 74, 1.4);
-  smile(P, 50, 78, 4, 3);
-  // rim
-  P.path(ellipseCtrl(50, 46, 42, 5, 12), { closed: true, w: 1.05 });
-  // foot
-  P.path([[38, 87], [36, 92, 1], [64, 92, 1], [62, 87]], { w: 1 });
-  return bodyPts;
+  P.path([[11, 55], [89, 55]], { w: 0.7 });
+  P.path([[14, 64], [86, 64]], { w: 0.7 });
+  P.dot(43, 73, 1.3);
+  P.dot(57, 73, 1.3);
+  P.path([[47.5, 76.5], [50, 78.5], [52.5, 76.5]], { w: 0.75 });
+  P.path(ellipseCtrl(50, 47, 42, 5, 12), { closed: true, w: 1.05 });
+  P.path([[39, 87], [37, 92, 1], [63, 92, 1], [61, 87]], { w: 1 });
 }
 
-function miniPacket(ctx, w, h, boil, seed) {
-  const lw = clamp(w * 0.03, 1.6, 3);
-  const ctrl = [];
-  const teeth = 5;
-  ctrl.push([w * 0.08, 0, 1], [w * 0.92, 0, 1]);
-  for (let i = 0; i <= teeth; i += 1) ctrl.push([i % 2 ? w : w * 0.95, (h * i) / teeth, 1]);
-  ctrl.push([w * 0.92, h, 1], [w * 0.08, h, 1]);
-  for (let i = teeth; i >= 0; i -= 1) ctrl.push([i % 2 ? 0 : w * 0.05, (h * i) / teeth, 1]);
-  draw(ctx, ctrl, { closed: true, fill: WHITE, width: lw, seed: seed + 1, boil, smooth: false, amp: 0.6 });
-  draw(ctx, [[w * 0.22, h * 0.3, 1], [w * 0.78, h * 0.3, 1], [w * 0.78, h * 0.7, 1], [w * 0.22, h * 0.7, 1]], { closed: true, width: lw * 0.6, seed: seed + 2, boil, smooth: false, amp: 0.4 });
-}
+// ---------- small things ----------
 
 export function crumb(ctx, c, boil) {
   const r = seeded(c.seed);
@@ -387,57 +475,84 @@ export function crumb(ctx, c, boil) {
     tf: (p) => [c.x + p[0] * ca - p[1] * sa, c.y + p[0] * sa + p[1] * ca],
     closed: true,
     fill: c.color || ACCENT.cookie,
-    width: clamp(c.size * 0.22, 1.2, 2.4),
+    width: clamp(c.size * 0.2, 1, 1.8),
     seed: c.seed,
     boil,
     amp: 0.3,
   });
 }
 
-export function burstStar(ctx, s, boil) {
-  ctx.save();
-  ctx.globalAlpha = s.alpha;
+// Bits of torn plastic.
+export function shard(ctx, s, boil) {
+  const r = seeded(s.seed);
   const pts = [];
-  for (let i = 0; i < 10; i += 1) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5;
-    const rad = i % 2 === 0 ? s.size : s.size * 0.45;
-    pts.push([Math.cos(a) * rad, Math.sin(a) * rad, 1]);
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i / 4) * Math.PI * 2 + r() * 0.8;
+    pts.push([Math.cos(a) * s.size * (0.5 + r()), Math.sin(a) * s.size * (0.4 + r() * 0.6), 1]);
   }
   const ca = Math.cos(s.rot);
   const sa = Math.sin(s.rot);
+  ctx.save();
+  ctx.globalAlpha = s.alpha;
   draw(ctx, pts, {
     tf: (p) => [s.x + p[0] * ca - p[1] * sa, s.y + p[0] * sa + p[1] * ca],
     closed: true,
-    fill: s.fill,
-    width: clamp(s.size * 0.12, 1.4, 2.8),
+    fill: s.color || 'rgba(255,252,246,0.75)',
+    width: 1.3,
     seed: s.seed,
     boil,
     smooth: false,
-    amp: 0.4,
+    amp: 0.2,
   });
-  if (s.face) {
-    inkDot(ctx, s.x - s.size * 0.18, s.y, Math.max(1, s.size * 0.06), s.seed, boil);
-    inkDot(ctx, s.x + s.size * 0.18, s.y, Math.max(1, s.size * 0.06), s.seed + 1, boil);
-  }
   ctx.restore();
 }
 
-// Small UI glyphs.
+export function burstStar(ctx, s, boil) {
+  ctx.save();
+  ctx.globalAlpha = s.alpha;
+  ctx.translate(s.x, s.y);
+  ctx.rotate(s.rot);
+  const P = pen(ctx, 0, 0, s.size * 4, { boil, seed: s.seed, lw: 1.4 });
+  if (s.kind === 'heart') P.heart(50, 50, 10, s.fill);
+  else P.sparkle(50, 50, 14, s.fill);
+  ctx.restore();
+}
+
 export function eyeIcon(ctx, x, y, size, boil) {
-  const P = pen(ctx, x, y, size, { boil, seed: 31, lw: 0.9 });
+  const P = pen(ctx, x, y, size, { boil, seed: 31, lw: 1.2 });
   P.path([[10, 50], [30, 32], [50, 27], [70, 32], [90, 50], [70, 68], [50, 73], [30, 68]], { closed: true, fill: WHITE });
   P.dot(50, 50, 9);
 }
 
 export function handIcon(ctx, x, y, size, boil, active) {
-  const P = pen(ctx, x, y, size, { boil, seed: 41, lw: 0.9 });
+  const P = pen(ctx, x, y, size, { boil, seed: 41, lw: 1.3 });
   P.path([[30, 92], [26, 64], [18, 48], [22, 42], [32, 52], [34, 22], [42, 20], [44, 46], [46, 14], [54, 14], [56, 46], [58, 20], [66, 22], [66, 48], [70, 34], [78, 36], [76, 64], [68, 92]], { closed: true, fill: active ? ACCENT.yellow : WHITE });
 }
 
+export function soundIcon(ctx, x, y, size, boil, on) {
+  const P = pen(ctx, x, y, size, { boil, seed: 45, lw: 1.3 });
+  P.path([[14, 40, 1], [30, 40, 1], [52, 20, 1], [52, 80, 1], [30, 60, 1], [14, 60, 1]], { closed: true, fill: on ? ACCENT.yellow : WHITE, smooth: false });
+  if (on) {
+    P.path([[64, 36], [70, 50], [64, 64]], { w: 0.9 });
+    P.path([[74, 26], [84, 50], [74, 74]], { w: 0.9 });
+  } else {
+    P.path([[64, 38], [86, 62]], { w: 0.9 });
+    P.path([[86, 38], [64, 62]], { w: 0.9 });
+  }
+}
+
 export function flagIcon(ctx, x, y, size, boil, active) {
-  const P = pen(ctx, x, y, size, { boil, seed: 51, lw: 0.9 });
+  const P = pen(ctx, x, y, size, { boil, seed: 51, lw: 1.3 });
   P.path([[28, 92], [28, 12]], { w: 1 });
   P.path([[28, 14], [52, 10], [62, 18], [80, 16], [76, 36], [80, 52], [60, 54], [50, 46], [28, 50]], { closed: true, fill: active ? ACCENT.red : WHITE });
+}
+
+export function micIcon(ctx, x, y, size, boil, active) {
+  const P = pen(ctx, x, y, size, { boil, seed: 3, lw: 1.3 });
+  P.path([[38, 14], [62, 14], [64, 50], [50, 60], [36, 50]], { closed: true, fill: active ? ACCENT.red : WHITE });
+  P.path([[26, 44], [30, 62], [50, 70], [70, 62], [74, 44]]);
+  P.path([[50, 70], [50, 86]]);
+  P.path([[36, 88], [64, 88]]);
 }
 
 export function arrow(ctx, from, to, boil, seed = 61, bend = 0.25) {
@@ -447,8 +562,10 @@ export function arrow(ctx, from, to, boil, seed = 61, bend = 0.25) {
   const dy = to[1] - from[1];
   const ctrl = [from, [mx - dy * bend, my + dx * bend], to];
   const len = Math.hypot(dx, dy);
-  draw(ctx, ctrl, { width: 2.2, seed, boil, amp: 0.6 });
+  draw(ctx, ctrl, { width: 1.8, seed, boil, amp: 0.6 });
   const a = Math.atan2(to[1] - ctrl[1][1], to[0] - ctrl[1][0]);
-  const head = Math.min(14, len * 0.25);
-  draw(ctx, [[to[0] - Math.cos(a - 0.5) * head, to[1] - Math.sin(a - 0.5) * head], to, [to[0] - Math.cos(a + 0.5) * head, to[1] - Math.sin(a + 0.5) * head]], { width: 2.2, seed: seed + 1, boil, amp: 0.3, smooth: false });
+  const head = Math.min(12, len * 0.25);
+  draw(ctx, [[to[0] - Math.cos(a - 0.5) * head, to[1] - Math.sin(a - 0.5) * head], to, [to[0] - Math.cos(a + 0.5) * head, to[1] - Math.sin(a + 0.5) * head]], { width: 1.8, seed: seed + 1, boil, amp: 0.3, smooth: false });
 }
+
+export { hatch };

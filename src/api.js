@@ -5,16 +5,16 @@ const SUPABASE_URL = 'https://fxgxlxiyfrygldhkmtcj.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_4d0qEol69JZXTd_JdkJZlA_OPrOub3h';
 
 const LOCAL_FORTUNES = [
-  ['You already won. You just haven\'t opened it yet.', 'trophy'],
-  ['Someone is glad you exist. Probably more than one someone.', 'star'],
-  ['The next door you push will open.', 'winner'],
-  ['Eat the good snack today. Don\'t save it.', 'cat'],
-  ['A small brave thing is waiting for you this week.', 'clover'],
-  ['You are allowed to start over as many times as you want.', 'ghost'],
-  ['Your weird idea is the good idea.', 'trophy'],
-  ['Rest counts as progress.', 'cat'],
-  ['Go outside and look up. That\'s the whole fortune.', 'winner'],
-  ['Keep going. You\'re closer than it looks.', 'star'],
+  ['You already won. You just haven\'t opened it yet.', 'love'],
+  ['Someone is glad you exist. Probably more than one someone.', 'wow'],
+  ['The next door you push will open.', 'sing'],
+  ['Eat the good snack today. Don\'t save it.', 'peek'],
+  ['A small brave thing is waiting for you this week.', 'zen'],
+  ['You are allowed to start over as many times as you want.', 'sleepy'],
+  ['Your weird idea is the good idea.', 'love'],
+  ['Rest counts as progress.', 'peek'],
+  ['Go outside and look up. That\'s the whole fortune.', 'sing'],
+  ['Keep going. You\'re closer than it looks.', 'wow'],
 ];
 
 export function clientId() {

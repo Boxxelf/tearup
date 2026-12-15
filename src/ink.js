@@ -1,8 +1,8 @@
 // Hand-drawn ink toolkit: wobbly marker strokes, boiling lines, crayon grain, hatching.
 
-export const INK = '#1b1814';
-export const PAPER = '#f3efe6';
-export const WHITE = '#fbf9f4';
+export const INK = '#211b17';
+export const PAPER = '#f6ece0';
+export const WHITE = '#fffaf3';
 export const ACCENT = {
   red: '#e0533d',
   orange: '#ee9a3a',
@@ -10,9 +10,12 @@ export const ACCENT = {
   green: '#4f9a5a',
   blue: '#6c9fd8',
   pink: '#ee8fb3',
-  cookie: '#ecc07a',
-  cookieDeep: '#d9a050',
+  cookie: '#f3c27e',
+  cookieDeep: '#dca15b',
+  speck: '#8a5526',
+  heart: '#e5534b',
   gold: '#f2bd2c',
+  plastic: 'rgba(255, 252, 246, 0.42)',
 };
 
 export function hash(n) {

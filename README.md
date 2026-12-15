@@ -16,11 +16,12 @@ Open http://localhost:8080. Any static file server works.
 
 | File | What it does |
 |---|---|
-| `src/app.js` | Stages: home, packet flight, wrapper tear, cookie snap, slip pull, reveal, write, bake |
-| `src/cloth.js` | Verlet sheet with breakable links, used for the wrapper tear (adapted from tear-reality-demo, MIT) |
-| `src/sheetRenderer.js` | WebGL renderer that draws the torn wrapper and skips broken triangles |
+| `src/app.js` | Stages: home, bag flight, bag tear, cookie snap, slip pull, reveal, write, bake |
+| `src/cloth.js` | Verlet sheet with breakable links, used for the bag tear (adapted from tear-reality-demo, MIT) |
+| `src/sheetRenderer.js` | WebGL renderer that draws the torn plastic bag and skips broken triangles |
 | `src/ink.js` | Marker strokes, boiling wobble, crayon grain, hatching, paper texture |
-| `src/doodles.js` | All drawings: the six fortune doodles, cookie, wrapper, bowl, icons |
+| `src/doodles.js` | All drawings: the cookie character and its poses, the plastic bag, bowl, icons |
+| `src/audio.js` | Synthesized music box loop and sound effects (Web Audio, no files), with a mute toggle |
 | `src/api.js` | Supabase RPC calls, with a small offline fallback |
 | `src/hands.js` | Optional pinch-to-grab with MediaPipe (loaded from a CDN only when the hand button is pressed) |
 

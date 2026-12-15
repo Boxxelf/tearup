@@ -1,13 +1,16 @@
-import { ACCENT, INK, WHITE, clamp, draw, grain, lerp, paperDataUrl, resample, seeded, spline, tracePts } from './ink.js';
+import { ACCENT, INK, WHITE, clamp, draw, grain, lerp, paperDataUrl, seeded, tracePts } from './ink.js';
 import {
-  COOKIE_OUTLINE, DOODLES, arrow, bowl, burstStar, cookie, crumb, doodle, eyeIcon, flagIcon, handIcon, packet, stamp, sticker,
+  DOODLES, arrow, bag, bowl, burstStar, cookieGuy, crumb, doodle, eyeIcon, flagIcon, handIcon, micIcon, poseName, shard,
+  soundIcon, stamp, sticker,
 } from './doodles.js';
 import { beginGrab, createSheet, moveGrab, releaseGrab, splitAndFling, step, stress, topology, translateSheet } from './cloth.js';
 import { SheetRenderer } from './sheetRenderer.js';
 import { bakeFortune, drawFortune, friendlyError, jarStats, reportFortune } from './api.js';
+import { isMuted, setMuted, sfx, unlock } from './audio.js';
 
 // ---------- setup ----------
 
+const stageEl = document.querySelector('.stage');
 const baseCanvas = document.getElementById('base');
 const fxCanvas = document.getElementById('fx');
 const sheetCanvas = document.getElementById('sheet');
@@ -19,6 +22,7 @@ try { renderer = new SheetRenderer(sheetCanvas); } catch (e) { console.warn(e.me
 const $ = (id) => document.getElementById(id);
 const ui = {
   logo: $('logo'),
+  sound: $('sound-btn'),
   hand: $('hand-btn'),
   turn: $('turn-btn'),
   flag: $('flag-btn'),
@@ -52,12 +56,14 @@ const S = {
   handOn: false,
   crumbs: [],
   stars: [],
+  shards: [],
+  shake: 0,
   // stage data
   draw: null,
   wrap: null,
   cook: null,
   slip: null,
-  write: { doodle: 'winner' },
+  write: { doodle: 'wow' },
   bakeAnim: null,
   bowlKick: 0,
   reported: false,
@@ -90,14 +96,16 @@ const ease = {
 function layout() {
   const { W, H } = S;
   const small = Math.min(W, H);
+  const bw = Math.min(W * 0.8, H * 0.5, 440);
   return {
     cx: W / 2,
     cy: H * 0.47,
-    bowl: { x: W / 2, y: H * 0.52, size: Math.min(W * 0.78, H * 0.46, 420) },
-    pw: Math.min(W * 0.88, 560),
-    cookieBig: Math.min(W * 0.72, H * 0.38, 380),
+    bowl: { x: W / 2, y: H * 0.54, size: Math.min(W * 0.8, H * 0.46, 420) },
+    bw,
+    bh: bw * 0.92,
+    cookieBig: Math.min(W * 0.8, H * 0.44, 420),
     slipW: Math.min(W * 0.9, 560),
-    doodle: Math.min(W * 0.34, H * 0.2, 170),
+    doodle: Math.min(W * 0.42, H * 0.24, 200),
     title: clamp(small * 0.15, 46, 84),
   };
 }
@@ -112,14 +120,14 @@ function resize() {
     c.height = Math.round(S.H * S.dpr);
   }
   if (renderer) renderer.resize(S.W, S.H, S.dpr);
-  if (S.stage === 'wrapper' && S.wrap) {
+  if (S.stage === 'bag' && S.wrap && !S.wrap.flying) {
     if (oldW === S.W) {
       const L = layout();
-      const ny = L.cy - S.wrap.ph / 2;
-      translateSheet(S.wrap.sheet, 0, ny - S.wrap.py);
-      S.wrap.py = ny;
+      const ny = L.cy - S.wrap.bh / 2;
+      translateSheet(S.wrap.sheet, 0, ny - S.wrap.by);
+      S.wrap.by = ny;
     } else {
-      startWrapper(S.fortune.tier);
+      startBag(S.fortune.tier);
     }
   }
 }
@@ -131,28 +139,41 @@ function spawnCrumbs(x, y, n, spread = 1) {
     const a = Math.random() * Math.PI * 2;
     const v = (2 + Math.random() * 5) * spread;
     S.crumbs.push({
-      x, y, vx: Math.cos(a) * v * 0.55, vy: Math.sin(a) * v - 3, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4,
+      x, y, vx: Math.cos(a) * v * 0.6, vy: Math.sin(a) * v - 3, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4,
       size: 3 + Math.random() * 5, seed: Math.random() * 1000, color: Math.random() < 0.3 ? ACCENT.cookieDeep : ACCENT.cookie, rest: false,
     });
   }
-  if (S.crumbs.length > 140) S.crumbs.splice(0, S.crumbs.length - 140);
+  if (S.crumbs.length > 160) S.crumbs.splice(0, S.crumbs.length - 160);
 }
 
-function spawnStars(x, y, n, palette, power = 1) {
+function spawnStars(x, y, n, palette, power = 1, kinds = ['sparkle']) {
   for (let i = 0; i < n; i += 1) {
     const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.6;
     const v = (5 + Math.random() * 9) * power;
     S.stars.push({
-      x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.2,
-      size: 8 + Math.random() * 14, fill: palette[Math.floor(Math.random() * palette.length)], face: Math.random() < 0.4,
-      seed: Math.random() * 1000, alpha: 1, life: 1.6 + Math.random() * 0.8, born: S.t,
+      x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: (Math.random() - 0.5) * 0.6, vr: (Math.random() - 0.5) * 0.12,
+      size: 8 + Math.random() * 12, fill: palette[Math.floor(Math.random() * palette.length)], kind: kinds[Math.floor(Math.random() * kinds.length)],
+      seed: Math.random() * 1000, alpha: 1, life: 1.5 + Math.random() * 0.8, born: S.t,
     });
   }
 }
 
+function spawnShards(x, y, n, power = 1, color = null) {
+  for (let i = 0; i < n; i += 1) {
+    const a = Math.random() * Math.PI * 2;
+    const v = (3 + Math.random() * 8) * power;
+    S.shards.push({
+      x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 4 * power, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.5,
+      size: 5 + Math.random() * 10 * power, seed: Math.random() * 1000, alpha: 1, born: S.t, life: 0.9 + Math.random() * 0.7,
+      color: color && Math.random() < 0.45 ? color : null,
+    });
+  }
+  if (S.shards.length > 120) S.shards.splice(0, S.shards.length - 120);
+}
+
 function updateParticles(dt) {
   const k = dt * 60;
-  const floor = S.H * 0.92;
+  const floor = S.H * 0.93;
   for (const c of S.crumbs) {
     if (c.rest) continue;
     c.vy += 0.45 * k;
@@ -173,17 +194,37 @@ function updateParticles(dt) {
     s.x += s.vx * k;
     s.y += s.vy * k;
     s.rot += s.vr * k;
-    const age = (S.t - s.born) / s.life;
-    s.alpha = clamp(1.4 - age * 1.4, 0, 1);
+    s.alpha = clamp(1.4 - ((S.t - s.born) / s.life) * 1.4, 0, 1);
   }
   S.stars = S.stars.filter((s) => s.alpha > 0 && s.y < S.H + 60);
+  for (const s of S.shards) {
+    s.vy += 0.32 * k;
+    s.vx *= 0.97;
+    s.x += s.vx * k;
+    s.y += s.vy * k;
+    s.rot += s.vr * k;
+    s.alpha = clamp(1.3 - ((S.t - s.born) / s.life) * 1.3, 0, 1);
+  }
+  S.shards = S.shards.filter((s) => s.alpha > 0 && s.y < S.H + 60);
+  S.shake *= 0.86 ** k;
+  if (S.shake < 0.2) S.shake = 0;
 }
+
+function kick(px) { S.shake = Math.max(S.shake, px); }
 
 function vibrate(ms) {
   if (navigator.vibrate) {
     try { navigator.vibrate(ms); } catch { /* ignore */ }
   }
 }
+
+function tierPalette(tier) {
+  if (tier === 'golden') return [ACCENT.gold, ACCENT.yellow, WHITE];
+  if (tier === 'fresh') return [ACCENT.red, ACCENT.pink, ACCENT.orange, WHITE];
+  return [WHITE, ACCENT.yellow, ACCENT.blue];
+}
+
+const sealColor = (tier) => (tier === 'golden' ? 'rgba(244, 201, 74, 0.85)' : tier === 'fresh' ? 'rgba(224, 83, 61, 0.8)' : 'rgba(150, 190, 230, 0.8)');
 
 // ---------- text helpers ----------
 
@@ -250,19 +291,19 @@ function luckyNumbers(id) {
 
 function drawHome(ctx) {
   const L = layout();
-  const kick = Math.max(0, S.bowlKick - S.t);
-  const shake = S.stage === 'drawing' ? 1 : kick * 2;
+  const kickAmt = Math.max(0, S.bowlKick - S.t);
+  const shake = S.stage === 'drawing' ? 1 : kickAmt * 2;
   const bob = Math.sin(S.t * 2.1) * 4;
   const sx = shake ? Math.sin(S.t * 48) * 5 * shake : 0;
   const size = L.bowl.size * (1 + Math.sin(S.t * 30) * 0.015 * shake);
   if (S.stage === 'home' || S.stage === 'drawing') {
-    const titleY = Math.max(L.title * 0.9 + 18, L.bowl.y - L.bowl.size * 0.78);
+    const titleY = Math.max(L.title * 0.9 + 18, L.bowl.y - L.bowl.size * 0.72);
     handText(ctx, 'tear up', S.W / 2, titleY, L.title, { seed: 3, rot: -0.03 });
     draw(ctx, [[S.W / 2 - L.title * 1.3, titleY + L.title * 0.55], [S.W / 2, titleY + L.title * 0.5], [S.W / 2 + L.title * 1.3, titleY + L.title * 0.58]], { width: 3, seed: 5, boil: S.boil });
   }
   bowl(ctx, L.bowl.x + sx, L.bowl.y + bob, size, { boil: S.boil, shake, seed: 3 });
   if (S.stage !== 'home') return;
-  const statsY = L.bowl.y + L.bowl.size * 0.62;
+  const statsY = L.bowl.y + L.bowl.size * 0.56;
   if (S.stats) {
     handText(ctx, `${S.stats.total} fortunes in the bowl`, S.W / 2, statsY, 21, { seed: 11 });
     if (S.stats.mine > 0) {
@@ -272,17 +313,19 @@ function drawHome(ctx) {
     }
   }
   const a = clamp((since() - 1.2) * 1.5, 0, 1) * (0.55 + Math.sin(S.t * 3) * 0.25);
-  const hx = L.bowl.x + L.bowl.size * 0.52;
-  const hy = L.bowl.y - L.bowl.size * 0.5;
-  hint(ctx, 'tap', Math.min(S.W - 34, hx + 22), hy - 30, a, [Math.min(S.W - 40, hx + 10), hy - 12], [L.bowl.x + L.bowl.size * 0.3, L.bowl.y - L.bowl.size * 0.2]);
+  const hx = L.bowl.x + L.bowl.size * 0.5;
+  const hy = L.bowl.y - L.bowl.size * 0.42;
+  hint(ctx, 'tap', Math.min(S.W - 34, hx + 22), hy - 30, a, [Math.min(S.W - 40, hx + 10), hy - 12], [L.bowl.x + L.bowl.size * 0.28, L.bowl.y - L.bowl.size * 0.16]);
 }
 
 async function tapBowl() {
   if (S.owes) {
+    sfx.tap();
     openWrite(true);
     return;
   }
   go('drawing');
+  sfx.shake();
   vibrate(10);
   const started = S.t;
   const fortune = await drawFortune();
@@ -291,37 +334,47 @@ async function tapBowl() {
     S.fortune = fortune;
     S.reported = false;
     setOwes(true);
-    S.draw = { from: { x: layout().bowl.x, y: layout().bowl.y - layout().bowl.size * 0.3 }, at: S.t };
+    const L = layout();
+    S.draw = { from: { x: L.bowl.x, y: L.bowl.y - L.bowl.size * 0.12 }, at: S.t };
+    sfx.pop();
     go('fly');
   }, wait * 1000);
 }
 
-// ---------- packet flight + wrapper tear ----------
+// ---------- the bag: fly in, tear open ----------
 
-function packetCanvas(pw, ph, tier) {
+function cookieInBag(ctx, bw, bh, o) {
+  const cs = bw * 0.6;
+  cookieGuy(ctx, o.x ?? bw / 2, o.y ?? bh * 0.53, cs, {
+    pose: o.pose || 'wow', t: S.t, boil: S.boil, seed: 2, golden: o.golden, look: o.look, shadow: false, fx: o.fx,
+  });
+}
+
+function bagCanvas(bw, bh, tier, withCookie, pose) {
   const c = document.createElement('canvas');
-  c.width = Math.round(pw * S.dpr);
-  c.height = Math.round(ph * S.dpr);
+  c.width = Math.round(bw * S.dpr);
+  c.height = Math.round(bh * S.dpr);
   const g = c.getContext('2d');
   g.scale(S.dpr, S.dpr);
-  packet(g, pw, ph, { boil: S.boil, tier });
-  grain(g, pw, ph, 0.22);
+  if (withCookie) cookieInBag(g, bw, bh, { pose, golden: tier === 'golden', fx: false });
+  bag(g, bw, bh, { boil: S.boil, tier });
+  grain(g, bw, bh, 0.2);
   return c;
 }
 
 function drawFly(ctx) {
   const L = layout();
-  const p = ease.out((S.t - S.draw.at) / 0.75);
-  const pw = L.pw;
-  const ph = pw * 0.46;
+  const tt = S.t - S.draw.at;
+  const p = ease.out(tt / 0.75);
+  const { bw, bh } = L;
   const x = lerp(S.draw.from.x, L.cx, p);
-  const y = lerp(S.draw.from.y, L.cy, p) - Math.sin(p * Math.PI) * S.H * 0.12;
-  const s = lerp(0.3, 1, ease.back((S.t - S.draw.at) / 0.75));
+  const y = lerp(S.draw.from.y, L.cy, p) - Math.sin(p * Math.PI) * S.H * 0.14;
+  const s = lerp(0.25, 1, ease.back(tt / 0.75));
   if (!S.draw.tex || S.draw.texBoil !== S.boil) {
-    S.draw.tex = packetCanvas(pw, ph, S.fortune.tier);
+    S.draw.tex = bagCanvas(bw, bh, S.fortune.tier, true, 'sleepy');
     S.draw.texBoil = S.boil;
   }
-  const fade = clamp(1 - (S.t - S.draw.at) * 2.5, 0, 1);
+  const fade = clamp(1 - tt * 2.5, 0, 1);
   if (fade > 0) {
     ctx.save();
     ctx.globalAlpha = fade;
@@ -330,29 +383,35 @@ function drawFly(ctx) {
   }
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate((1 - p) * -0.6 + Math.sin(S.t * 3) * 0.02);
-  ctx.scale(s, s);
-  ctx.drawImage(S.draw.tex, -pw / 2, -ph / 2, pw, ph);
+  ctx.rotate((1 - p) * -0.9 + Math.sin(S.t * 3) * 0.02);
+  ctx.scale(s * (1 + Math.sin(tt * 18) * 0.04 * (1 - p)), s);
+  ctx.drawImage(S.draw.tex, -bw / 2, -bh / 2, bw, bh);
   ctx.restore();
-  if (S.t - S.draw.at > 0.8) startWrapper(S.fortune.tier);
+  if (tt > 0.8) {
+    sfx.crinkle(1);
+    kick(4);
+    startBag(S.fortune.tier);
+  }
 }
 
-function startWrapper(tier) {
+function startBag(tier) {
   const L = layout();
-  const pw = L.pw;
-  const ph = pw * 0.46;
-  const px = L.cx - pw / 2;
-  const py = L.cy - ph / 2;
-  const cell = clamp(pw / 46, 7, 11);
-  const sheet = createSheet({ x: px, y: py, width: pw, height: ph, columns: Math.round(pw / cell), rows: Math.round(ph / cell), irregularity: 0.35 });
-  S.wrap = { sheet, pw, ph, px, py, tier, texBoil: -1, path: [], tearing: false, flying: null, lastBreak: 0, started: false };
-  go('wrapper');
+  const { bw, bh } = L;
+  const bx = L.cx - bw / 2;
+  const by = L.cy - bh / 2;
+  const cell = clamp(bw / 40, 7, 11);
+  const sheet = createSheet({ x: bx, y: by, width: bw, height: bh, columns: Math.round(bw / cell), rows: Math.round(bh / cell), irregularity: 0.35 });
+  S.wrap = {
+    sheet, bw, bh, bx, by, tier, texBoil: -1, path: [], tearing: false, flying: null, lastBreak: 0, lastCrinkle: 0, started: false, tornRatio: 0, strain: 0,
+  };
+  go('bag');
 }
 
-function wrapperPointerDown(p) {
+function bagPointerDown(p) {
   const w = S.wrap;
   if (!w || w.flying) return;
-  const inside = p.x > w.px - 24 && p.x < w.px + w.pw + 24 && p.y > w.py - 24 && p.y < w.py + w.ph + 24;
+  const pad = 30;
+  const inside = p.x > w.bx - pad && p.x < w.bx + w.bw + pad && p.y > w.by - pad && p.y < w.by + w.bh + pad;
   if (!inside) return;
   w.tearing = true;
   w.started = true;
@@ -360,157 +419,222 @@ function wrapperPointerDown(p) {
   w.path = [p];
   w.dragLen = 0;
   w.brokenAtDown = w.sheet.brokenCount;
-  beginGrab(w.sheet, p, clamp(w.pw * 0.07, 22, 36));
+  const radius = clamp(w.bw * 0.1, 28, 46);
+  // grabbing near an edge rips the seal itself loose
+  for (const q of w.sheet.particles) {
+    if (q.pinned && Math.hypot(q.x - p.x, q.y - p.y) < radius * 0.9) q.pinned = false;
+  }
+  beginGrab(w.sheet, p, radius);
+  sfx.crinkle(1);
+  kick(2);
 }
 
-function wrapperPointerMove(p) {
+function bagPointerMove(p) {
   const w = S.wrap;
   if (!w || !w.tearing || w.flying) return;
   moveGrab(w.sheet, p);
   const d = Math.hypot(p.x - w.prev.x, p.y - w.prev.y);
   if (d < 3) return;
-  const broken = stress(w.sheet, w.prev, p, clamp(w.pw * 0.04, 13, 22), 1.15);
+  const broken = stress(w.sheet, w.prev, p, clamp(w.bw * 0.05, 15, 26), 1.3);
   w.segment = { from: w.prev, to: p };
   w.prev = p;
   w.path.push(p);
   w.dragLen += d;
+  if (S.t - w.lastCrinkle > 0.05) {
+    w.lastCrinkle = S.t;
+    sfx.crinkle(clamp(d / 14, 0.3, 1.4));
+  }
+  if (broken > 0) onBagBreak(broken, p);
   const tornNow = w.sheet.brokenCount - w.brokenAtDown;
-  if (w.dragLen > w.pw * 0.62 && tornNow > 10) finishWrapper();
-  if (broken > 0 && S.t - w.lastBreak > 0.07) {
+  if (w.dragLen > w.bw * 0.65 && tornNow > 10) finishBag();
+}
+
+function onBagBreak(n, p) {
+  const w = S.wrap;
+  spawnShards(p.x, p.y, Math.min(4, 1 + n), 0.7, sealColor(w.tier));
+  kick(Math.min(7, 2 + n));
+  if (S.t - w.lastBreak > 0.06) {
     w.lastBreak = S.t;
-    vibrate(6);
+    sfx.rip(Math.min(1.3, 0.4 + n * 0.2));
+    vibrate(8);
   }
 }
 
-function wrapperPointerUp() {
+function bagPointerUp() {
   const w = S.wrap;
   if (!w || !w.tearing) return;
   w.tearing = false;
   w.segment = null;
   releaseGrab(w.sheet);
   const tornNow = w.sheet.brokenCount - w.brokenAtDown;
-  if (w.tornRatio > 0.03 || (tornNow > 6 && w.dragLen > w.pw * 0.3)) finishWrapper();
+  if (w.tornRatio > 0.025 || (tornNow > 6 && w.dragLen > w.bw * 0.3)) finishBag();
 }
 
-function finishWrapper() {
+function finishBag() {
   const w = S.wrap;
   if (w.flying) return;
   let a = w.path[0];
   let b = w.path[w.path.length - 1];
   if (!a || !b || Math.hypot(b.x - a.x, b.y - a.y) < 20) {
-    a = { x: w.px + w.pw / 2, y: w.py };
-    b = { x: w.px + w.pw / 2, y: w.py + w.ph };
+    a = { x: w.bx + w.bw / 2, y: w.by };
+    b = { x: w.bx + w.bw / 2, y: w.by + w.bh };
   }
-  splitAndFling(w.sheet, a, b, clamp(w.pw * 0.022, 6, 11));
+  splitAndFling(w.sheet, a, b, clamp(w.bw * 0.04, 10, 18), 0.035);
   for (const p of w.sheet.particles) p.pinned = false;
   w.flying = S.t;
-  vibrate([12, 30, 12]);
-  spawnStars(S.W / 2, layout().cy, w.tier === 'common' ? 5 : 14, w.tier === 'golden' ? [ACCENT.gold, ACCENT.yellow, WHITE] : w.tier === 'fresh' ? [ACCENT.red, ACCENT.pink, WHITE] : [WHITE], 0.8);
+  vibrate([15, 30, 25]);
+  sfx.burst();
+  kick(16);
+  const cx = w.bx + w.bw / 2;
+  const cy = w.by + w.bh / 2;
+  for (const pt of w.path.filter((_, i) => i % 3 === 0)) spawnShards(pt.x, pt.y, 2, 1.2, sealColor(w.tier));
+  spawnShards(cx, cy, 16, 1.5, sealColor(w.tier));
+  spawnStars(cx, cy, w.tier === 'common' ? 8 : 18, tierPalette(w.tier), 1);
 }
 
-function updateWrapper() {
+function updateBag() {
   const w = S.wrap;
   if (!w) return;
   if (w.flying) {
-    step(w.sheet, { free: true, gravity: 0.55, damping: 0.99, iterations: 2, tearRatio: 99 });
+    step(w.sheet, { free: true, gravity: 0.6, damping: 0.995, iterations: 2, tearRatio: 99 });
   } else {
     step(w.sheet, {
-      damping: w.tearing ? 0.97 : 0.9,
+      damping: w.tearing ? 0.975 : 0.9,
       gravity: 0,
       iterations: 3,
-      tearRatio: w.tearing ? 1.75 : 99,
-      grabStrength: 0.5,
+      tearRatio: w.tearing ? 2.3 : 99,
+      grabStrength: 0.7,
       tearSegment: w.segment,
-      tearRadius: clamp(w.pw * 0.04, 12, 20),
-      pinDrift: w.tearing ? 0 : 0.06,
+      tearRadius: clamp(w.bw * 0.05, 14, 24),
+      pinDrift: w.tearing ? 0 : 0.05,
     });
   }
   const topo = topology(w.sheet);
   w.topo = topo;
   w.tornRatio = topo.tornRatio;
-  if (!w.flying && w.tornRatio > 0.12) finishWrapper();
+  // how hard the plastic is being pulled, for the cookie's face and wobble
+  let strain = 0;
+  if (w.tearing && w.prev) strain = clamp(Math.hypot(w.prev.x - w.path[0].x, w.prev.y - w.path[0].y) / (w.bw * 0.4), 0, 1);
+  w.strain = lerp(w.strain, strain, 0.2);
+  if (!w.flying && w.tornRatio > 0.1) finishBag();
 }
 
-function drawWrapperUnder(ctx) {
+function drawBagUnder(ctx) {
   const w = S.wrap;
+  let look = [0, 0];
+  const cx = w.bx + w.bw / 2;
+  const cy = w.by + w.bh * 0.53;
+  if (S.pointer) {
+    const dx = S.pointer.x - cx;
+    const dy = S.pointer.y - (cy - w.bw * 0.05);
+    const l = Math.hypot(dx, dy) || 1;
+    const k = clamp(l / (w.bw * 0.3), 0, 1);
+    look = [(dx / l) * k, (dy / l) * k];
+  }
+  if (!w.flying) {
+    const j = w.strain * 3;
+    const pose = w.tearing && w.strain > 0.15 ? 'nervous' : w.started ? 'wow' : 'sleepy';
+    ctx.save();
+    ctx.translate((Math.random() - 0.5) * j, (Math.random() - 0.5) * j);
+    cookieInBag(ctx, w.bw, w.bh, { x: cx, y: cy, pose, golden: w.tier === 'golden', look });
+    ctx.restore();
+    return;
+  }
+  // the cookie jumps out of the burst bag and grows into the snap stage
+  const tt = S.t - w.flying;
   const L = layout();
-  const cs = w.ph * 1.05;
-  cookie(ctx, L.cx, L.cy + (w.py + w.ph / 2 - L.cy), cs, { boil: S.boil, face: 'sleep', golden: w.tier === 'golden', slipTip: true });
+  const p = clamp(tt / 0.9, 0, 1);
+  const size = lerp(w.bw * 0.6, L.cookieBig, ease.back(p));
+  const hop = Math.sin(Math.min(1, tt / 0.75) * Math.PI) * S.H * 0.12;
+  const y = lerp(cy, L.cy, ease.inOut(p)) - hop;
+  const squash = tt < 0.12 ? 1 - tt * 2 : 1 + Math.sin(tt * 14) * 0.08 * (1 - p);
+  cookieGuy(ctx, L.cx, y, size, { pose: 'wow', t: S.t, boil: S.boil, seed: 2, golden: w.tier === 'golden', sx: 2 - squash, sy: squash, shadow: false });
 }
 
-function drawWrapperSheet() {
+function drawBagSheet() {
   const w = S.wrap;
   if (!renderer || !w || !w.topo) return;
   if (w.texBoil !== S.boil) {
-    renderer.upload(packetCanvas(w.pw, w.ph, w.tier));
+    renderer.upload(bagCanvas(w.bw, w.bh, w.tier, false));
     w.texBoil = S.boil;
   }
-  const alpha = w.flying ? clamp(1 - (S.t - w.flying - 0.5) * 2, 0, 1) : 1;
+  const alpha = w.flying ? clamp(1 - (S.t - w.flying - 0.45) * 2.2, 0, 1) : 1;
   renderer.render(w.sheet, w.topo.tris, alpha);
 }
 
-function drawWrapperFx(ctx) {
+function drawBagFx(ctx) {
   const w = S.wrap;
   if (!w || !w.topo) return;
-  const alpha = w.flying ? clamp(1 - (S.t - w.flying - 0.5) * 2, 0, 1) : 1;
+  const alpha = w.flying ? clamp(1 - (S.t - w.flying - 0.45) * 2.2, 0, 1) : 1;
   const P = w.sheet.particles;
   const e = w.topo.edges;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.strokeStyle = w.tier === 'fresh' ? WHITE : INK;
-  ctx.lineWidth = clamp(w.pw * 0.006, 1.8, 2.8);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  for (let i = 0; i < e.length; i += 2) {
-    const a = P[e[i]];
-    const b = P[e[i + 1]];
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
+  if (e.length) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const r = seeded(S.boil * 13 + 1);
+    // ragged torn lips: a fat white stretched edge with an ink line
+    const strokeEdges = (width, color, jag) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (let i = 0; i < e.length; i += 2) {
+        const a = P[e[i]];
+        const b = P[e[i + 1]];
+        const mx = (a.x + b.x) / 2 + (r() - 0.5) * jag;
+        const my = (a.y + b.y) / 2 + (r() - 0.5) * jag;
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(mx, my);
+        ctx.lineTo(b.x, b.y);
+      }
+      ctx.stroke();
+    };
+    strokeEdges(clamp(w.bw * 0.016, 4, 7), 'rgba(255, 252, 246, 0.95)', 5);
+    strokeEdges(clamp(w.bw * 0.006, 1.8, 2.8), INK, 3);
+    ctx.restore();
   }
-  ctx.stroke();
-  ctx.restore();
+  // stretch lines while pulling
+  if (w.tearing && w.prev && w.strain > 0.1 && !w.flying) {
+    ctx.save();
+    ctx.globalAlpha = clamp(w.strain * 1.2, 0, 0.8);
+    const o = w.path[0];
+    for (let i = -1; i <= 1; i += 1) {
+      const ang = Math.atan2(w.prev.y - o.y, w.prev.x - o.x) + Math.PI / 2;
+      const off = i * clamp(w.bw * 0.03, 8, 14);
+      draw(ctx, [[o.x + Math.cos(ang) * off * 1.6, o.y + Math.sin(ang) * off * 1.6], [w.prev.x + Math.cos(ang) * off * 0.5, w.prev.y + Math.sin(ang) * off * 0.5]], { width: 1.4, seed: 90 + i, boil: S.boil, amp: 1.5 });
+    }
+    ctx.restore();
+  }
   if (!w.started) {
     const a = clamp((since() - 0.4) * 2, 0, 1) * (0.6 + Math.sin(S.t * 3) * 0.3);
-    const y = w.py + w.ph + 44;
-    hint(ctx, 'tear', S.W / 2, y + 40, a, [w.px + w.pw * 0.3, y - 6], [w.px + w.pw * 0.7, y - 12]);
+    const y = w.by + w.bh + 30;
+    hint(ctx, 'tear', S.W / 2, y + 36, a, [w.bx + w.bw * 0.3, y - 4], [w.bx + w.bw * 0.7, y - 10]);
   }
-  if (w.flying && S.t - w.flying > 1.05) startCookie();
+  if (w.flying && S.t - w.flying > 0.95) startCookie();
 }
 
 // ---------- cookie snap ----------
 
-const COOKIE_DENSE = resample(spline(COOKIE_OUTLINE, true, 8), true, 1.2).map(([x, y]) => [50 + (x - 50) * 1.05, 50 + (y - 50) * 1.05]);
+// a jagged crease down the middle of the 100 x 100 box
+function makeSeam() {
+  const r = seeded(S.t * 1000);
+  const pts = [[50, -20]];
+  for (let y = 14; y <= 86; y += 6) pts.push([50 + (r() - 0.5) * 7, y]);
+  pts.push([50, 130]);
+  return pts;
+}
 
 function startCookie() {
   S.wrap = null;
   if (renderer) renderer.clear();
-  S.cook = { from: layout().pw * 0.46 * 1.05, path: [], cracking: false, split: null, heal: 0, tex: null, texBoil: -1 };
+  S.cook = { seam: makeSeam(), strain: 0, pulling: false, split: null, start: null, tex: null, texKey: '' };
   go('cookie');
 }
 
-function cookieSize() {
+function cookieTexture(size, pose) {
   const c = S.cook;
-  return lerp(c.from, layout().cookieBig, ease.back(since() / 0.6));
-}
-
-function toLocal(p, size, cx, cy) { return [50 + ((p.x - cx) / size) * 100, 50 + ((p.y - cy) / size) * 100]; }
-function toScreen(q, size, cx, cy) { return [cx + ((q[0] - 50) / 100) * size, cy + ((q[1] - 50) / 100) * size]; }
-
-function insidePoly(pt, poly) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
-function cookieTexture(size) {
-  const c = S.cook;
-  const face = c.split ? 'worried' : c.cracking ? 'worried' : 'sleep';
-  const key = `${S.boil}${face}${Math.round(size)}`;
+  const key = `${S.boil}${pose}${Math.round(size)}${Math.floor(S.t * 15)}`;
   if (c.tex && c.texKey === key) return c.tex;
   const box = size * 1.3;
   const cv = c.tex || document.createElement('canvas');
@@ -519,7 +643,7 @@ function cookieTexture(size) {
   const g = cv.getContext('2d');
   g.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
   g.clearRect(0, 0, box, box);
-  cookie(g, box / 2, box / 2, size, { boil: S.boil, face, golden: S.fortune.tier === 'golden', slipTip: !c.split });
+  cookieGuy(g, box / 2, box / 2, size, { pose, t: S.t, boil: S.boil, seed: 2, golden: S.fortune.tier === 'golden', shadow: false });
   c.tex = cv;
   c.texKey = key;
   return cv;
@@ -528,190 +652,117 @@ function cookieTexture(size) {
 function cookiePointerDown(p) {
   const c = S.cook;
   if (!c || c.split) return;
-  const L = layout();
-  const size = cookieSize();
-  const q = toLocal(p, size, L.cx, L.cy);
-  if (q[0] < -15 || q[0] > 115 || q[1] < -10 || q[1] > 110) return;
-  c.cracking = true;
-  c.path = [q];
-  c.heal = 0;
-}
-
-function crackLength(path) {
-  let n = 0;
-  for (let i = 1; i < path.length; i += 1) n += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
-  return n;
+  c.pulling = true;
+  c.start = p;
+  c.lastStrain = 0;
 }
 
 function cookiePointerMove(p) {
   const c = S.cook;
-  if (!c || !c.cracking || c.split) return;
-  const L = layout();
-  const size = cookieSize();
-  const q = toLocal(p, size, L.cx, L.cy);
-  const last = c.path[c.path.length - 1];
-  if (Math.hypot(q[0] - last[0], q[1] - last[1]) < 2) return;
-  c.path.push(q);
-  if (Math.random() < 0.25 && insidePoly(q, COOKIE_DENSE)) spawnCrumbs(p.x, p.y, 1, 0.5);
-  const inner = c.path.filter((pt) => insidePoly(pt, COOKIE_DENSE));
-  const len = crackLength(inner);
-  if (len > 55 && (!insidePoly(q, COOKIE_DENSE) || len > 85)) splitCookie();
+  if (!c || !c.pulling || c.split) return;
+  const size = layout().cookieBig;
+  const d = Math.hypot(p.x - c.start.x, p.y - c.start.y);
+  c.strain = clamp(d / (size * 0.5), 0, 1);
+  sfx.strain(c.strain);
+  if (c.strain > c.lastStrain + 0.18) {
+    c.lastStrain = c.strain;
+    const L = layout();
+    spawnCrumbs(L.cx, L.cy - size * 0.1 + Math.random() * size * 0.3, 2, 0.5);
+    vibrate(5);
+  }
+  if (c.strain >= 1) snapCookie();
 }
 
 function cookiePointerUp() {
   const c = S.cook;
-  if (!c || !c.cracking || c.split) return;
-  c.cracking = false;
-  const inner = c.path.filter((pt) => insidePoly(pt, COOKIE_DENSE));
-  if (crackLength(inner) > 32) splitCookie();
-  else c.heal = S.t;
+  if (!c || !c.pulling || c.split) return;
+  c.pulling = false;
+  if (c.strain > 0.45) snapCookie();
 }
 
-function splitCookie() {
+function snapCookie() {
   const c = S.cook;
-  const inner = c.path.filter((pt) => insidePoly(pt, COOKIE_DENSE));
-  let a = inner[0] || c.path[0];
-  let b = inner[inner.length - 1] || c.path[c.path.length - 1];
-  if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 8) { a = [52, 10]; b = [48, 90]; }
-  let dx = b[0] - a[0];
-  let dy = b[1] - a[1];
-  let len = Math.hypot(dx, dy);
-  // A mostly horizontal snap reads badly on a crescent; bias toward a vertical-ish break.
-  if (Math.abs(dy) < len * 0.35) {
-    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    a = [mid[0] + 6, 5];
-    b = [mid[0] - 6, 95];
-    dx = b[0] - a[0];
-    dy = b[1] - a[1];
-    len = Math.hypot(dx, dy);
-  }
-  const ux = dx / len;
-  const uy = dy / len;
-  const nx = -uy;
-  const ny = ux;
-  const poly = COOKIE_DENSE;
-  const n = poly.length;
-  const hits = [];
-  for (let i = 0; i < n; i += 1) {
-    const p = poly[i];
-    const q = poly[(i + 1) % n];
-    const sp = (p[0] - a[0]) * nx + (p[1] - a[1]) * ny;
-    const sq = (q[0] - a[0]) * nx + (q[1] - a[1]) * ny;
-    if ((sp > 0) === (sq > 0)) continue;
-    const t = sp / (sp - sq);
-    const pt = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-    hits.push({ i, pt, s: (pt[0] - a[0]) * ux + (pt[1] - a[1]) * uy });
-  }
-  hits.sort((h1, h2) => h1.s - h2.s);
-  if (hits.length < 2) return;
-  const entry = hits[0];
-  const exit = hits[hits.length - 1];
-  const r = seeded(S.t * 1000);
-  const crack = [entry.pt];
-  const K = 9;
-  for (let k = 1; k < K; k += 1) {
-    const s = lerp(entry.s, exit.s, k / K);
-    let dev = 0;
-    let best = Infinity;
-    for (const pt of c.path) {
-      const ps = (pt[0] - a[0]) * ux + (pt[1] - a[1]) * uy;
-      if (Math.abs(ps - s) < best) {
-        best = Math.abs(ps - s);
-        dev = (pt[0] - a[0]) * nx + (pt[1] - a[1]) * ny;
-      }
-    }
-    const off = clamp(dev, -10, 10) * 0.7 + (r() - 0.5) * 6;
-    crack.push([a[0] + ux * s + nx * off, a[1] + uy * s + ny * off]);
-  }
-  crack.push(exit.pt);
-  const walk = (from, to) => {
-    const out = [];
-    let j = (from + 1) % n;
-    for (let guard = 0; guard < n; guard += 1) {
-      out.push(poly[j]);
-      if (j === to) break;
-      j = (j + 1) % n;
-    }
-    return out;
-  };
-  const halfA = crack.concat(walk(exit.i, entry.i));
-  const halfB = crack.slice().reverse().concat(walk(entry.i, exit.i));
-  const halves = [halfA, halfB].map((pts) => {
-    let mx = 0;
-    let my = 0;
-    for (const p of pts) { mx += p[0]; my += p[1]; }
-    mx /= pts.length;
-    my /= pts.length;
-    const side = Math.sign((mx - a[0]) * nx + (my - a[1]) * ny) || 1;
-    return { pts, side, dir: [nx * side, ny * side], rot: 0, x: 0, y: 0 };
-  });
-  c.split = { crack, halves, at: S.t };
-  c.cracking = false;
+  c.pulling = false;
+  c.split = { at: S.t };
   const L = layout();
-  const size = layout().cookieBig;
-  vibrate([20, 40, 20]);
-  for (const pt of crack) {
-    const sp = toScreen(pt, size, L.cx, L.cy);
-    spawnCrumbs(sp[0], sp[1], 3, 1.1);
+  const size = L.cookieBig;
+  vibrate([20, 40, 30]);
+  sfx.snap();
+  kick(12);
+  for (const [qx, qy] of c.seam) {
+    if (qy < 10 || qy > 90) continue;
+    spawnCrumbs(L.cx + ((qx - 50) / 100) * size, L.cy + ((qy - 50) / 100) * size, 3, 1.2);
   }
   const tier = S.fortune.tier;
-  spawnStars(L.cx, L.cy, tier === 'common' ? 6 : 16, tier === 'golden' ? [ACCENT.gold, ACCENT.yellow, WHITE] : tier === 'fresh' ? [ACCENT.red, ACCENT.pink, ACCENT.orange] : [WHITE, ACCENT.yellow], 1);
+  spawnStars(L.cx, L.cy - size * 0.2, tier === 'common' ? 8 : 18, tierPalette(tier), 1);
   S.slip = null;
 }
 
-function halfPose(h, tt, size, L) {
-  const p = ease.back(tt / 0.7);
-  const off = size * 0.34 * p;
-  const settle = S.stage === 'reveal' || S.stage === 'write' ? ease.inOut((S.t - (S.slip ? S.slip.revealAt || S.t : S.t)) / 0.8) : 0;
-  const margin = size * 0.3;
-  const x = clamp(L.cx + h.dir[0] * off * (1 + settle * 0.35), margin, S.W - margin);
-  const y = L.cy + h.dir[1] * off * 0.6 + size * 0.06 * p + settle * (S.H * 0.27);
-  const rot = h.side * 0.35 * p * (h.dir[0] >= 0 ? 1 : -1);
-  return { x, y, rot };
+function halfPose(side, size, L) {
+  const c = S.cook;
+  if (!c.split) {
+    const s = c.strain;
+    const j = s * 2.5;
+    return {
+      x: L.cx + side * s * size * 0.05 + (Math.random() - 0.5) * j,
+      y: L.cy + (Math.random() - 0.5) * j,
+      rot: side * s * 0.16,
+      scale: 1,
+    };
+  }
+  const tt = S.t - c.split.at;
+  const p = ease.back(tt / 0.6);
+  const settleFrom = S.slip && S.slip.revealAt ? S.slip.revealAt : null;
+  const settle = settleFrom !== null && (S.stage === 'reveal' || S.stage === 'write') ? ease.inOut((S.t - settleFrom) / 0.8) : 0;
+  const scale = lerp(1, 0.62, settle);
+  const spread = size * 0.36 * p;
+  const margin = Math.min(size * 0.48 * scale + 6, S.W / 2 - 24);
+  const x = clamp(L.cx + side * spread * (1 + settle * 0.5), margin, S.W - margin);
+  const bob = Math.sin(S.t * 2.2 + side) * 3 * p;
+  const y = L.cy + size * 0.04 * p + settle * (S.H * 0.3) + bob;
+  return { x, y, rot: side * (0.32 * p - settle * 0.1) + Math.sin(tt * 18) * 0.12 * Math.max(0, 1 - tt * 1.8), scale };
 }
 
 function drawCookie(ctx) {
   const c = S.cook;
   if (!c) return;
   const L = layout();
-  const size = c.split ? L.cookieBig : cookieSize();
-  const tex = cookieTexture(size);
+  const size = L.cookieBig;
+  if (!c.split && !c.pulling && c.strain > 0) c.strain = lerp(c.strain, 0, 0.15);
+  const pose = c.split ? 'split' : c.strain > 0.12 ? 'nervous' : 'wow';
+  const tex = cookieTexture(size, pose);
   const box = size * 1.3;
-  if (!c.split) {
-    const crackLen = c.cracking ? crackLength(c.path) : 0;
-    const tremble = clamp(crackLen / 60, 0, 1) * 3;
-    const tx = (Math.random() - 0.5) * tremble;
-    const ty = (Math.random() - 0.5) * tremble;
-    ctx.drawImage(tex, L.cx - box / 2 + tx, L.cy - box / 2 + ty, box, box);
-    const healA = c.heal ? clamp(1 - (S.t - c.heal) * 3, 0, 1) : 1;
-    if (c.path.length > 1 && healA > 0) {
-      ctx.save();
-      ctx.globalAlpha = healA;
-      const inner = c.path.filter((pt) => insidePoly(pt, COOKIE_DENSE));
-      if (inner.length > 1) draw(ctx, inner.map((q) => toScreen(q, size, L.cx + tx, L.cy + ty)), { width: clamp(size * 0.012, 2, 3.2), seed: 77, boil: S.boil, smooth: false, amp: 2.2 });
-      ctx.restore();
-    }
-    const a = clamp((since() - 0.7) * 2, 0, 1) * (c.path.length ? 0 : 0.6 + Math.sin(S.t * 3) * 0.3);
-    hint(ctx, 'snap', L.cx, L.cy + size * 0.58, a, [L.cx + size * 0.08, L.cy - size * 0.42], [L.cx - size * 0.04, L.cy + size * 0.3]);
-    return;
-  }
-  const tt = S.t - c.split.at;
-  for (const h of c.split.halves) {
-    const pose = halfPose(h, tt, size, L);
+  const m = (q) => [((q[0] - 50) / 100) * size, ((q[1] - 50) / 100) * size];
+  const seamPx = c.seam.map(m);
+  const pivot = m([50, 78]);
+  for (const side of [-1, 1]) {
+    const hp = halfPose(side, size, L);
     ctx.save();
-    ctx.translate(pose.x, pose.y);
-    ctx.rotate(pose.rot);
-    const m = (q) => [((q[0] - 50) / 100) * size, ((q[1] - 50) / 100) * size];
-    tracePts(ctx, h.pts.map(m), true);
+    ctx.translate(hp.x + pivot[0], hp.y + pivot[1]);
+    ctx.rotate(hp.rot);
+    ctx.scale(hp.scale, hp.scale);
+    ctx.translate(-pivot[0], -pivot[1]);
+    const far = side * box;
+    tracePts(ctx, [...seamPx, [far, seamPx[seamPx.length - 1][1]], [far, seamPx[0][1]]], true);
     ctx.save();
     ctx.clip();
     ctx.drawImage(tex, -box / 2, -box / 2, box, box);
     ctx.restore();
-    const edge = (h === c.split.halves[0] ? c.split.crack : c.split.crack.slice().reverse()).map(m);
-    draw(ctx, edge, { width: clamp(size * 0.013, 2.2, 3.6), seed: 88, boil: S.boil, smooth: false, amp: 0.8 });
+    // the broken edge
+    const showEdge = c.split ? 1 : clamp(c.strain * 2, 0, 1);
+    if (showEdge > 0.02) {
+      const edge = c.seam.filter(([, y]) => y >= 22 && y <= 22 + 46 * showEdge).map(m);
+      if (edge.length > 1) draw(ctx, edge, { width: clamp(size * 0.012, 2, 3.4), seed: 88 + side, boil: S.boil, smooth: false, amp: 0.6 });
+    }
     ctx.restore();
   }
-  if (tt > 0.75 && !S.slip) startSlip();
+  if (!c.split) {
+    const a = clamp((since() - 0.7) * 2, 0, 1) * (c.strain > 0.05 ? 0 : 0.6 + Math.sin(S.t * 3) * 0.3);
+    const y = L.cy + size * 0.5;
+    hint(ctx, 'snap', L.cx, y + 34, a, [L.cx - size * 0.12, y + 4], [L.cx + size * 0.18, y - 2]);
+    return;
+  }
+  if (S.t - c.split.at > 0.65 && !S.slip) startSlip();
 }
 
 // ---------- slip ----------
@@ -726,7 +777,8 @@ function slipLayout(text, width) {
 function startSlip() {
   const L = layout();
   const lay = slipLayout(S.fortune.body, L.slipW);
-  S.slip = { ...lay, full: L.slipW, L: L.slipW * 0.16, target: null, pulling: false, done: false, at: S.t, revealAt: 0, startX: 0, startL: 0 };
+  S.slip = { ...lay, full: L.slipW, L: L.slipW * 0.16, pulling: false, done: false, at: S.t, revealAt: 0, startX: 0, startL: 0 };
+  sfx.pop();
   go('slip');
 }
 
@@ -747,11 +799,13 @@ function slipPointerDown(p) {
   const s = S.slip;
   if (!s || s.done) return;
   const r = slipRect();
-  if (p.x < r.x - 50 || p.x > r.x + r.w + 50 || p.y < r.y - 60 || p.y > r.y + r.h + 60) return;
+  if (p.x < r.x - 60 || p.x > r.x + r.w + 60 || p.y < r.y - 70 || p.y > r.y + r.h + 70) return;
   s.pulling = true;
   s.startX = p.x;
   s.startY = p.y;
   s.startL = s.L;
+  s.lastP = p;
+  sfx.slideStart();
 }
 
 function slipPointerMove(p) {
@@ -759,6 +813,8 @@ function slipPointerMove(p) {
   if (!s || !s.pulling) return;
   const d = Math.abs(p.x - s.startX) * 2 + Math.abs(p.y - s.startY) * 0.6;
   s.L = clamp(s.startL + d, s.full * 0.16, s.full);
+  sfx.slide(Math.hypot(p.x - s.lastP.x, p.y - s.lastP.y));
+  s.lastP = p;
   if (s.L > s.full * 0.62) finishSlip();
 }
 
@@ -766,6 +822,7 @@ function slipPointerUp() {
   const s = S.slip;
   if (!s || !s.pulling) return;
   s.pulling = false;
+  sfx.slideStop();
   if (s.L > s.full * 0.4) finishSlip();
 }
 
@@ -776,6 +833,7 @@ function finishSlip() {
   s.done = true;
   s.doneAt = S.t;
   s.doneFrom = s.L;
+  sfx.slideStop();
 }
 
 function updateSlip() {
@@ -797,7 +855,9 @@ function reveal() {
   const L = layout();
   const tier = S.fortune.tier;
   vibrate(15);
-  spawnStars(L.cx, S.H * 0.4, tier === 'common' ? 10 : 26, tier === 'golden' ? [ACCENT.gold, ACCENT.yellow, WHITE] : tier === 'fresh' ? [ACCENT.red, ACCENT.pink, ACCENT.orange, WHITE] : [WHITE, ACCENT.yellow, ACCENT.blue], 1.2);
+  sfx.reveal(tier);
+  kick(tier === 'common' ? 3 : 8);
+  spawnStars(L.cx, S.H * 0.4, tier === 'common' ? 12 : 28, tierPalette(tier), 1.2, poseName(S.fortune.doodle) === 'love' ? ['sparkle', 'heart'] : ['sparkle']);
   setTimeout(() => {
     if (S.stage !== 'reveal') return;
     ui.turn.hidden = false;
@@ -805,34 +865,32 @@ function reveal() {
   }, 1300);
 }
 
-function drawSlipPaper(ctx, r, lay) {
+function drawSlipPaper(ctx, r, lay, fortune) {
   ctx.save();
   ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
   ctx.rotate(r.rot);
   const hw = r.w / 2;
   const hh = r.h / 2;
   const pts = [[-hw, -hh, 1], [hw, -hh, 1], [hw, hh, 1], [-hw, hh, 1]];
-  draw(ctx, pts, { closed: true, fill: WHITE, width: 2.6, seed: 23, boil: S.boil, smooth: false, amp: 0.8 });
+  draw(ctx, pts, { closed: true, fill: WHITE, width: 2.4, seed: 23, boil: S.boil, smooth: false, amp: 0.8 });
   ctx.save();
   ctx.beginPath();
   ctx.rect(-hw + 2, -hh + 2, r.w - 4, r.h - 4);
   ctx.clip();
-  const center = 0;
   const lineH = lay.fs * 1.28;
   const top = -((lay.lines.length - 1) * lineH) / 2 - lay.fs * 0.4;
   lay.lines.forEach((line, i) => {
-    handText(ctx, line, center, top + i * lineH, lay.fs, { seed: 100 + i });
+    handText(ctx, line, 0, top + i * lineH, lay.fs, { seed: 100 + i });
   });
-  handText(ctx, luckyNumbers(S.fortune.id), center, hh - lay.fs * 0.75, lay.fs * 0.62, { seed: 300, color: ACCENT.red });
+  handText(ctx, luckyNumbers(fortune.id), 0, hh - lay.fs * 0.75, lay.fs * 0.62, { seed: 300, color: ACCENT.red });
   ctx.restore();
   if (!r.full) {
     // the curled roll at the right end
-    draw(ctx, [[hw - 6, -hh - 3], [hw + 10, -hh + 2], [hw + 14, 0], [hw + 10, hh - 2], [hw - 6, hh + 3]], { width: 2.6, fill: WHITE, seed: 29, boil: S.boil });
-    draw(ctx, [[hw + 2, -hh * 0.5], [hw + 7, 0], [hw + 2, hh * 0.5]], { width: 1.6, seed: 31, boil: S.boil });
-  }
-  if (r.full) {
-    if (S.fortune.tier === 'golden') sticker(ctx, hw - 8, -hh + 4, lay.fs * 1.9, S.boil, ACCENT.gold);
-    if (S.fortune.tier === 'fresh') stamp(ctx, hw - lay.fs * 1.3, -hh + 2, lay.fs * 2, S.boil);
+    draw(ctx, [[hw - 6, -hh - 3], [hw + 10, -hh + 2], [hw + 14, 0], [hw + 10, hh - 2], [hw - 6, hh + 3]], { width: 2.4, fill: WHITE, seed: 29, boil: S.boil });
+    draw(ctx, [[hw + 2, -hh * 0.5], [hw + 7, 0], [hw + 2, hh * 0.5]], { width: 1.5, seed: 31, boil: S.boil });
+  } else {
+    if (fortune.tier === 'golden') sticker(ctx, hw - 8, -hh + 4, lay.fs * 1.9, S.boil, ACCENT.gold);
+    if (fortune.tier === 'fresh') stamp(ctx, hw - lay.fs * 1.3, -hh + 2, lay.fs * 2, S.boil);
   }
   ctx.restore();
 }
@@ -841,19 +899,24 @@ function drawSlip(ctx) {
   const s = S.slip;
   if (!s) return;
   const r = slipRect();
-  drawSlipPaper(ctx, r, s);
+  drawSlipPaper(ctx, r, s, S.fortune);
   if (S.stage === 'slip' && !s.done) {
     const a = clamp((S.t - s.at - 0.6) * 2, 0, 1) * (s.L > s.full * 0.2 ? 0 : 0.6 + Math.sin(S.t * 3) * 0.3);
-    hint(ctx, 'pull', r.x + r.w + 70, r.y - 34, a, [r.x + r.w + 26, r.y + r.h / 2], [r.x + r.w + 96, r.y + r.h / 2 + 4]);
+    if (r.x + r.w + 110 < S.W && S.W > 600) {
+      hint(ctx, 'pull', r.x + r.w + 70, r.y - 34, a, [r.x + r.w + 24, r.y + r.h / 2], [r.x + r.w + 96, r.y + r.h / 2 + 4]);
+    } else {
+      const y = r.y + r.h + 34;
+      hint(ctx, 'pull', S.W / 2, y + 34, a, [S.W / 2 - 40, y], [S.W / 2 + 50, y - 4]);
+    }
   }
   if (S.stage === 'reveal' || S.stage === 'write') {
     const L = layout();
     const pop = ease.back((S.t - s.revealAt - 0.25) / 0.55);
     if (pop > 0.01) {
-      const ds = L.doodle * pop;
-      const hop = Math.abs(Math.sin(S.t * 3.2)) * ds * 0.07;
-      const squash = 1 + Math.sin(S.t * 6.4) * 0.03;
-      doodle(ctx, S.fortune.doodle, L.cx, r.y - ds * 0.52 - hop, ds, { boil: S.boil, seed: 4, sx: squash, sy: 2 - squash });
+      const space = r.y - 64;
+      const ds = Math.min(L.doodle, space * 1.05) * pop;
+      const hop = Math.abs(Math.sin(S.t * 3.2)) * ds * 0.05;
+      doodle(ctx, S.fortune.doodle, L.cx, r.y - ds * 0.44 - hop, ds, { boil: S.boil, seed: 4, t: S.t });
     }
     const metaA = clamp((S.t - s.revealAt - 0.8) * 2, 0, 1);
     if (metaA > 0) {
@@ -874,6 +937,8 @@ function openWrite(fromHome) {
   ui.error.textContent = '';
   go('write');
   S.write.from = fromHome ? 'home' : 'reveal';
+  S.write.pickedAt = S.t;
+  drawPicker();
   setTimeout(() => ui.msg.focus({ preventScroll: true }), 350);
 }
 
@@ -892,7 +957,9 @@ function buildPicker() {
     b.addEventListener('click', () => {
       S.write.doodle = name;
       S.write.pickedAt = S.t;
+      sfx.pop();
       [...ui.picker.children].forEach((el) => el.setAttribute('aria-checked', String(el === b)));
+      drawPicker();
     });
     ui.picker.appendChild(b);
   }
@@ -904,18 +971,18 @@ function drawPicker() {
     const g = c.getContext('2d');
     g.clearRect(0, 0, 120, 120);
     const on = DOODLES[i] === S.write.doodle;
-    doodle(g, DOODLES[i], 60, 62, on ? 96 : 88, { boil: on ? S.boil : 0, seed: i + 1 });
+    doodle(g, DOODLES[i], 60, 58, on ? 112 : 100, { boil: on ? S.boil : 0, seed: i + 1, t: on ? S.t : 0, still: !on, shadow: false, fx: on });
   });
 }
 
 function drawWrite(ctx) {
   const L = layout();
   const rect = ui.write.getBoundingClientRect();
-  const space = rect.top - 70;
-  const ds = clamp(space * 0.85, 60, L.doodle);
+  const space = rect.top - 64;
+  const ds = clamp(space * 1.05, 60, L.doodle);
   const pop = ease.back((S.t - (S.write.pickedAt || S.at)) / 0.45);
-  const y = Math.max(70 + ds / 2, rect.top - ds * 0.55 - 10);
-  doodle(ctx, S.write.doodle, L.cx, y - Math.abs(Math.sin(S.t * 3)) * 4, ds * (0.85 + pop * 0.15), { boil: S.boil, seed: 4 });
+  const y = Math.max(58 + ds * 0.4, rect.top - ds * 0.46);
+  doodle(ctx, S.write.doodle, L.cx, y - Math.abs(Math.sin(S.t * 3)) * 4, ds * (0.8 + pop * 0.2), { boil: S.boil, seed: 4, t: S.t });
 }
 
 async function bake() {
@@ -930,6 +997,7 @@ async function bake() {
   }
   ui.bake.disabled = true;
   ui.error.textContent = '';
+  sfx.tap();
   try {
     const res = await bakeFortune(text, S.write.doodle);
     ui.msg.value = '';
@@ -946,6 +1014,7 @@ async function bake() {
 }
 
 function shakeWrite(msg) {
+  sfx.error();
   ui.error.textContent = msg;
   ui.write.classList.remove('shake');
   void ui.write.offsetWidth;
@@ -959,6 +1028,7 @@ function startBake(text, doodleName) {
   S.cook = null;
   S.slip = null;
   S.crumbs = [];
+  sfx.bake();
   go('bake');
   ui.logo.hidden = false;
 }
@@ -969,56 +1039,59 @@ function drawBake(ctx) {
   const t = S.t - b.at;
   const cy = L.cy;
   const full = L.slipW;
+  const pose = poseName(b.doodle);
   if (t < 0.65) {
     // roll the slip up
     const p = ease.inOut(t / 0.6);
     const w = lerp(full, full * 0.14, p);
-    const saved = S.fortune;
-    S.fortune = { id: 0, body: b.text, tier: 'common' };
     ctx.save();
     ctx.beginPath();
     ctx.rect(L.cx - full / 2 - 10, 0, w + 10, S.H);
     ctx.clip();
-    drawSlipPaper(ctx, { x: L.cx - full / 2, y: cy - b.lay.height / 2, w: full, h: b.lay.height, rot: 0, full: true }, b.lay);
+    drawSlipPaper(ctx, { x: L.cx - full / 2, y: cy - b.lay.height / 2, w: full, h: b.lay.height, rot: 0, full: true }, b.lay, { id: 0, tier: 'common' });
     ctx.restore();
     const ex = L.cx - full / 2 + w;
     const hh = b.lay.height / 2;
-    draw(ctx, [[ex - 4, cy - hh - 3], [ex + 12, cy - hh + 2], [ex + 16, cy], [ex + 12, cy + hh - 2], [ex - 4, cy + hh + 3]], { width: 2.6, fill: WHITE, seed: 29, boil: S.boil });
-    draw(ctx, [[ex + 4, cy - hh * 0.5], [ex + 9, cy], [ex + 4, cy + hh * 0.5]], { width: 1.6, seed: 31, boil: S.boil });
-    S.fortune = saved;
-    doodle(ctx, b.doodle, L.cx, cy - b.lay.height / 2 - L.doodle * 0.5, L.doodle * (1 - p), { boil: S.boil, seed: 4 });
+    draw(ctx, [[ex - 4, cy - hh - 3], [ex + 12, cy - hh + 2], [ex + 16, cy], [ex + 12, cy + hh - 2], [ex - 4, cy + hh + 3]], { width: 2.4, fill: WHITE, seed: 29, boil: S.boil });
+    draw(ctx, [[ex + 4, cy - hh * 0.5], [ex + 9, cy], [ex + 4, cy + hh * 0.5]], { width: 1.5, seed: 31, boil: S.boil });
+    doodle(ctx, pose, L.cx, cy - b.lay.height / 2 - L.doodle * 0.44, L.doodle * (1 - p), { boil: S.boil, seed: 4, t: S.t });
   }
-  const cs = L.cookieBig * 0.8;
+  const bw = L.bw * 0.8;
+  const bh = bw * 0.92;
   if (t > 0.5 && t < 1.45) {
+    // the new cookie pops out, then the bag drops over it
     const p = ease.back((t - 0.5) / 0.4);
-    cookie(ctx, L.cx, cy, cs * clamp(p, 0, 1.2), { boil: S.boil, face: 'happy', slipTip: true });
+    const cs = bw * 0.6 * clamp(p, 0, 1.2);
+    ctx.save();
+    ctx.translate(L.cx - bw / 2, cy - bh / 2);
+    cookieGuy(ctx, bw / 2, bh * 0.53, cs, { pose, t: S.t, boil: S.boil, seed: 2, shadow: false, fx: false });
+    if (t > 0.95) {
+      const q = ease.out((t - 0.95) / 0.35);
+      ctx.translate(0, lerp(-S.H * 0.6, 0, q));
+      bag(ctx, bw, bh, { boil: S.boil, tier: 'common' });
+      if (q >= 1 && !b.sealed) {
+        b.sealed = true;
+        sfx.crinkle(1.4);
+        kick(4);
+      }
+    }
+    ctx.restore();
   }
-  const pw = L.pw * 0.8;
-  const ph = pw * 0.46;
-  if (t > 0.95) {
+  if (t >= 1.45) {
     if (!b.tex || b.texBoil !== S.boil) {
-      b.tex = packetCanvas(pw, ph, 'common');
+      b.tex = bagCanvas(bw, bh, 'common', true, pose);
       b.texBoil = S.boil;
     }
-    let x = L.cx;
-    let y;
-    let s = 1;
-    let rot = 0;
-    if (t < 1.35) {
-      y = lerp(-ph, cy, ease.out((t - 0.95) / 0.4));
-    } else {
-      const p = ease.inOut((t - 1.45) / 0.8);
-      x = lerp(L.cx, L.bowl.x, p);
-      y = lerp(cy, L.bowl.y - L.bowl.size * 0.3, p) - Math.sin(p * Math.PI) * S.H * 0.18;
-      s = lerp(1, 0.32, p);
-      rot = p * 0.8;
-    }
+    const p = ease.inOut((t - 1.45) / 0.8);
+    const x = lerp(L.cx, L.bowl.x, p);
+    const y = lerp(cy, L.bowl.y - L.bowl.size * 0.12, p) - Math.sin(p * Math.PI) * S.H * 0.18;
+    const s = lerp(1, 0.28, p);
     if (t < 2.25) {
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(rot);
+      ctx.rotate(p * 0.9);
       ctx.scale(s, s);
-      ctx.drawImage(b.tex, -pw / 2, -ph / 2, pw, ph);
+      ctx.drawImage(b.tex, -bw / 2, -bh / 2, bw, bh);
       ctx.restore();
     }
   }
@@ -1032,7 +1105,8 @@ function drawBake(ctx) {
     b.landed = true;
     S.bowlKick = S.t + 0.35;
     vibrate(12);
-    spawnStars(L.bowl.x, L.bowl.y - L.bowl.size * 0.35, 8, [ACCENT.yellow, WHITE, ACCENT.pink], 0.7);
+    sfx.land();
+    spawnStars(L.bowl.x, L.bowl.y - L.bowl.size * 0.2, 8, [ACCENT.yellow, WHITE, ACCENT.pink], 0.7, ['sparkle', 'heart']);
   }
   if (t > 2.6) {
     S.bakeAnim = null;
@@ -1045,10 +1119,12 @@ function drawBake(ctx) {
 // ---------- icons in buttons ----------
 
 function drawIcons() {
-  const hc = ui.hand.firstElementChild;
-  const g = hc.getContext('2d');
-  g.clearRect(0, 0, 44, 44);
-  handIcon(g, 22, 22, 36, S.boil, S.handOn);
+  const sc = ui.sound.firstElementChild.getContext('2d');
+  sc.clearRect(0, 0, 44, 44);
+  soundIcon(sc, 22, 22, 36, S.boil, !isMuted());
+  const hc = ui.hand.firstElementChild.getContext('2d');
+  hc.clearRect(0, 0, 44, 44);
+  handIcon(hc, 22, 22, 36, S.boil, S.handOn);
   if (!ui.flag.hidden) {
     const fc = ui.flag.firstElementChild.getContext('2d');
     fc.clearRect(0, 0, 36, 36);
@@ -1061,25 +1137,17 @@ function drawIcons() {
   }
 }
 
-function micIcon(ctx, x, y, size, boil, active) {
-  const s = size / 100;
-  const tf = (p) => [x + (p[0] - 50) * s, y + (p[1] - 50) * s];
-  draw(ctx, [[38, 14], [62, 14], [64, 50], [50, 60], [36, 50]], { tf, closed: true, fill: active ? ACCENT.red : WHITE, width: 2.4, seed: 3, boil });
-  draw(ctx, [[26, 44], [30, 62], [50, 70], [70, 62], [74, 44]], { tf, width: 2.4, seed: 4, boil });
-  draw(ctx, [[50, 70], [50, 86]], { tf, width: 2.4, seed: 5, boil });
-  draw(ctx, [[36, 88], [64, 88]], { tf, width: 2.4, seed: 6, boil });
-}
-
 // ---------- input ----------
 
 function pointerDown(p) {
+  unlock();
   S.pointer = p;
   S.dragging = true;
   const st = S.stage;
   if (st === 'home') {
     const L = layout();
     if (Math.hypot(p.x - L.bowl.x, p.y - L.bowl.y) < L.bowl.size * 0.6) tapBowl();
-  } else if (st === 'wrapper') wrapperPointerDown(p);
+  } else if (st === 'bag') bagPointerDown(p);
   else if (st === 'cookie') cookiePointerDown(p);
   else if (st === 'slip') slipPointerDown(p);
 }
@@ -1087,14 +1155,14 @@ function pointerDown(p) {
 function pointerMove(p) {
   S.pointer = p;
   if (!S.dragging) return;
-  if (S.stage === 'wrapper') wrapperPointerMove(p);
+  if (S.stage === 'bag') bagPointerMove(p);
   else if (S.stage === 'cookie') cookiePointerMove(p);
   else if (S.stage === 'slip') slipPointerMove(p);
 }
 
 function pointerUp() {
   S.dragging = false;
-  if (S.stage === 'wrapper') wrapperPointerUp();
+  if (S.stage === 'bag') bagPointerUp();
   else if (S.stage === 'cookie') cookiePointerUp();
   else if (S.stage === 'slip') slipPointerUp();
 }
@@ -1107,7 +1175,9 @@ fxCanvas.addEventListener('pointerdown', (e) => {
   pointerDown({ x: e.clientX, y: e.clientY });
 });
 fxCanvas.addEventListener('pointermove', (e) => {
-  if (activePointer !== null && e.pointerId !== activePointer) return;
+  if (activePointer !== null && e.pointerId !== activePointer) {
+    return;
+  }
   const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (const ev of events.length ? events : [e]) pointerMove({ x: ev.clientX, y: ev.clientY });
 });
@@ -1118,18 +1188,35 @@ const endPointer = (e) => {
 };
 fxCanvas.addEventListener('pointerup', endPointer);
 fxCanvas.addEventListener('pointercancel', endPointer);
+window.addEventListener('keydown', unlock, { once: true });
 
-ui.turn.addEventListener('click', () => openWrite(false));
+ui.turn.addEventListener('click', () => {
+  unlock();
+  sfx.tap();
+  openWrite(false);
+});
 ui.bake.addEventListener('click', bake);
 ui.flag.addEventListener('click', () => {
   if (S.reported || !S.fortune) return;
   S.reported = true;
+  sfx.tap();
   reportFortune(S.fortune.id);
   toast('thanks, we will take a look');
 });
+ui.sound.setAttribute('aria-pressed', String(!isMuted()));
+ui.sound.addEventListener('click', () => {
+  unlock();
+  setMuted(!isMuted());
+  ui.sound.setAttribute('aria-pressed', String(!isMuted()));
+  sfx.tap();
+  drawIcons();
+});
 
 function updateCount() { ui.count.textContent = `${ui.msg.value.length}/100`; }
-ui.msg.addEventListener('input', updateCount);
+ui.msg.addEventListener('input', () => {
+  updateCount();
+  sfx.write();
+});
 ui.msg.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
@@ -1172,6 +1259,7 @@ if (Speech) {
 
 // optional hand tracking
 ui.hand.addEventListener('click', async () => {
+  unlock();
   if (S.handOn) {
     S.hand?.stop();
     S.hand = null;
@@ -1214,9 +1302,16 @@ function frame(now) {
   const boilChanged = nextBoil !== S.boil;
   S.boil = nextBoil;
 
-  if (S.stage === 'wrapper') updateWrapper();
+  if (S.stage === 'bag') updateBag();
   if (S.stage === 'slip') updateSlip();
   updateParticles(dt);
+
+  if (S.shake > 0) {
+    const a = S.shake;
+    stageEl.style.transform = `translate(${((Math.random() - 0.5) * a).toFixed(1)}px, ${((Math.random() - 0.5) * a).toFixed(1)}px) rotate(${((Math.random() - 0.5) * a * 0.002).toFixed(4)}rad)`;
+  } else if (stageEl.style.transform) {
+    stageEl.style.transform = '';
+  }
 
   base.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
   base.clearRect(0, 0, S.W, S.H);
@@ -1231,8 +1326,8 @@ function frame(now) {
     case 'fly':
       drawFly(base);
       break;
-    case 'wrapper':
-      drawWrapperUnder(base);
+    case 'bag':
+      drawBagUnder(base);
       break;
     case 'cookie':
       drawCookie(base);
@@ -1253,11 +1348,12 @@ function frame(now) {
   }
   grain(base, S.W, S.H, 0.3);
 
-  if (S.stage === 'wrapper') {
-    drawWrapperSheet();
-    drawWrapperFx(fx);
+  if (S.stage === 'bag') {
+    drawBagSheet();
+    drawBagFx(fx);
   }
   for (const c of S.crumbs) crumb(fx, c, S.boil);
+  for (const s of S.shards) shard(fx, s, S.boil);
   for (const s of S.stars) burstStar(fx, s, S.boil);
   if (S.handCursor) {
     const c = S.handCursor;

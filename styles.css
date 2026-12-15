@@ -5,9 +5,9 @@
 }
 
 :root {
-  --ink: #1b1814;
-  --paper: #f3efe6;
-  --white: #fbf9f4;
+  --ink: #211b17;
+  --paper: #f6ece0;
+  --white: #fffaf3;
   --red: #e0533d;
   --hand: "Gochi Hand", "Comic Sans MS", cursive;
   --wobble: 255px 18px 225px 18px / 18px 225px 18px 255px;
@@ -64,7 +64,7 @@ body { background-size: 420px 420px; }
   user-select: none;
 }
 
-.bar .icon-btn { margin-left: auto; }
+.bar-btns { margin-left: auto; display: flex; gap: 2px; }
 
 .icon-btn {
   width: 52px;
