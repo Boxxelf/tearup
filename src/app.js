@@ -1,6 +1,6 @@
 import { ACCENT, INK, WHITE, clamp, draw, grain, lerp, paperDataUrl, seeded, tracePts } from './ink.js';
 import {
-  DOODLES, arrow, bag, bowl, burstStar, cookieGuy, crumb, doodle, eyeIcon, flagIcon, handIcon, heartIcon, micIcon, poseName, shard,
+  DOODLES, arrow, bag, bowl, pen, burstStar, cookieGuy, crumb, doodle, eyeIcon, flagIcon, handIcon, heartIcon, micIcon, poseName, shard,
   shareIcon, soundIcon, stamp, sticker,
 } from './doodles.js';
 import { beginGrab, createSheet, cut, moveGrab, releaseGrab, splitAndFling, step, stress, topology, translateSheet } from './cloth.js';
@@ -308,7 +308,15 @@ function drawHome(ctx) {
     handText(ctx, 'tear up', S.W / 2, titleY, L.title, { seed: 3, rot: -0.03 });
     draw(ctx, [[S.W / 2 - L.title * 1.3, titleY + L.title * 0.55], [S.W / 2, titleY + L.title * 0.5], [S.W / 2 + L.title * 1.3, titleY + L.title * 0.58]], { width: 3, seed: 5, boil: S.boil });
   }
-  bowl(ctx, L.bowl.x + sx, L.bowl.y + bob, size, { boil: S.boil, shake, seed: 3 });
+  const bx = L.bowl.x + sx;
+  const by = L.bowl.y + bob;
+  const live = S.stage === 'home';
+  const face = bowlFace(bx, by, size);
+  bowl(ctx, bx, by, size, {
+    boil: S.boil, shake, seed: 3, ...face,
+    inside: live ? () => drawPeeker(ctx, bx, by, size) : null,
+    over: live ? () => drawPeekerHands(ctx, bx, by, size) : null,
+  });
   if (S.stage !== 'home') return;
   const statsY = L.bowl.y + L.bowl.size * 0.56;
   if (S.sharedId) {
@@ -321,6 +329,194 @@ function drawHome(ctx) {
   const hx = L.bowl.x + L.bowl.size * 0.5;
   const hy = L.bowl.y - L.bowl.size * 0.42;
   hint(ctx, 'tap', Math.min(S.W - 34, hx + 22), hy - 30, a, [Math.min(S.W - 40, hx + 10), hy - 12], [L.bowl.x + L.bowl.size * 0.28, L.bowl.y - L.bowl.size * 0.16]);
+}
+
+// ---------- the cookie living in the bowl ----------
+// It pops up between the bags, rests its hands on the rim, looks around and waves.
+// When a cursor or finger comes close it ducks, then peeks back once you move off.
+
+const PK = { mode: 'hidden', u: 0, next: 1.2, from: 0, to: 0, at: 0, dur: 0.4, slot: 0.5, wave: 0, shy: -10 };
+const SLOTS = [0.34, 0.5, 0.66];
+
+function pointerNearBowl(bx, by, size, radius = 0.62) {
+  const p = S.pointer;
+  if (!p || S.pointerAway) return false;
+  return Math.hypot(p.x - bx, p.y - (by - size * 0.08)) < size * radius;
+}
+
+function movePeek(to, dur, mode) {
+  PK.from = PK.u;
+  PK.to = to;
+  PK.at = S.t;
+  PK.dur = dur;
+  PK.mode = mode;
+}
+
+function updatePeek() {
+  if (S.stage !== 'home') {
+    PK.mode = 'hidden';
+    PK.u = 0;
+    PK.next = S.t + 1.4;
+    return;
+  }
+  const L = layout();
+  // a brave peek (while you hover) only ducks if you come really close
+  const near = pointerNearBowl(L.bowl.x, L.bowl.y, L.bowl.size, PK.brave ? 0.3 : 0.62);
+  // tween
+  if (PK.dur > 0) {
+    const k = clamp((S.t - PK.at) / PK.dur, 0, 1);
+    const e = PK.to > PK.from ? ease.back(k) : ease.inOut(k);
+    PK.u = lerp(PK.from, PK.to, e);
+  }
+  const settled = S.t - PK.at >= PK.dur;
+  if (near && PK.u > 0.05 && PK.mode !== 'duck') {
+    // eep: duck back down fast
+    movePeek(0, 0.16, 'duck');
+    PK.brave = false;
+    PK.wave = 0;
+    PK.shy = S.t;
+    sfx.duck();
+    return;
+  }
+  switch (PK.mode) {
+    case 'hidden':
+    case 'duck':
+      if (!settled) break;
+      if (near) {
+        // you keep hovering: after a while it dares to peek its eyes out at you
+        if (S.t - PK.shy > 2.6) {
+          PK.brave = true;
+          movePeek(0.42, 0.9, 'brave');
+          sfx.peek();
+        }
+        PK.next = Math.max(PK.next, S.t + 0.8);
+        break;
+      }
+      if (S.t > PK.next) {
+        const shy = PK.mode === 'duck' || S.t - PK.shy < 3;
+        PK.slot = shy ? PK.slot : SLOTS[Math.floor(Math.random() * SLOTS.length)];
+        // after a scare it only peeks its eyes out first
+        movePeek(shy ? 0.55 : 1, shy ? 0.7 : 0.45, shy ? 'sneak' : 'rise');
+        sfx.peek();
+      } else if (PK.mode === 'duck') {
+        PK.mode = 'hidden';
+        PK.next = S.t + 1.1;
+      }
+      break;
+    case 'sneak':
+      if (settled && S.t - PK.at > 1.6) movePeek(1, 0.4, 'rise');
+      break;
+    case 'brave':
+      if (!pointerNearBowl(L.bowl.x, L.bowl.y, L.bowl.size)) {
+        PK.brave = false;
+        movePeek(1, 0.4, 'rise');
+      }
+      break;
+    case 'rise':
+      if (settled) {
+        PK.mode = 'up';
+        PK.stay = S.t + 2.6 + Math.random() * 2.2;
+        PK.wave = Math.random() < 0.55 ? S.t + 0.5 + Math.random() * 0.8 : 0;
+      }
+      break;
+    case 'up':
+      if (S.t > PK.stay) {
+        movePeek(0, 0.4, 'hidden');
+        PK.next = S.t + 0.4 + 1.6 + Math.random() * 2.8;
+        PK.wave = 0;
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+function peekGeometry(bx, by, size) {
+  const cs = size * 0.42;
+  const rim = by - size * 0.03;
+  const x = bx + (PK.slot - 0.5) * size * 0.9;
+  const y = rim + cs * 0.55 - PK.u * cs * 0.8;
+  return { cs, rim, x, y };
+}
+
+function peekLook(g) {
+  const p = S.pointer;
+  if (p && !S.pointerAway) {
+    const dx = p.x - g.x;
+    const dy = p.y - (g.y - g.cs * 0.07);
+    const l = Math.hypot(dx, dy) || 1;
+    const k = clamp(l / (g.cs * 1.2), 0, 1);
+    return [(dx / l) * k, (dy / l) * k];
+  }
+  // nobody around: glance left and right, up at the title now and then
+  const t = S.t * 0.5;
+  return [Math.sin(t * 1.3) * 0.8, -0.3 + Math.sin(t * 0.7) * 0.4];
+}
+
+function drawPeeker(ctx, bx, by, size) {
+  if (PK.u < 0.01) return;
+  const g = peekGeometry(bx, by, size);
+  const scared = PK.mode === 'duck' || PK.mode === 'sneak' || PK.mode === 'brave';
+  const squash = PK.mode === 'duck' ? 1 - 0.15 * (1 - clamp((S.t - PK.at) / 0.16, 0, 1)) : 1;
+  cookieGuy(ctx, g.x, g.y, g.cs, {
+    pose: scared ? 'bowlo' : 'bowl', t: S.t, boil: S.boil, seed: 9, phase: 2.3,
+    look: peekLook(g), shadow: false, fx: false, sx: 2 - squash, sy: squash,
+  });
+}
+
+function drawPeekerHands(ctx, bx, by, size) {
+  const g = peekGeometry(bx, by, size);
+  const h = clamp((PK.u - 0.6) / 0.4, 0, 1);
+  if (h <= 0) return;
+  const P = pen(ctx, g.x, g.rim, g.cs, { boil: S.boil, seed: 21 });
+  const r = 6.5 * h;
+  const waving = PK.wave && S.t > PK.wave && S.t < PK.wave + 1.4;
+  // left hand rests on the rim
+  P.blob(33, 50 - r * 0.2, r, r * 0.85, { fill: WHITE, w: 0.9 });
+  if (waving) {
+    // right arm comes up over the rim and waves
+    const k = clamp((S.t - PK.wave) / 0.2, 0, 1) * clamp((PK.wave + 1.4 - S.t) / 0.2, 0, 1);
+    const sw = Math.sin((S.t - PK.wave) * 13) * 7 * k;
+    const hx = 78 + sw;
+    const hy = 50 - 30 * k;
+    const pts = [[62, 52], [72, 44 - 8 * k], [hx, hy + 4]];
+    ctx.save();
+    const tf = pts.map(P.tf);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = g.cs * 0.085;
+    ctx.beginPath();
+    ctx.moveTo(tf[0][0], tf[0][1]);
+    ctx.quadraticCurveTo(tf[1][0], tf[1][1], tf[2][0], tf[2][1]);
+    ctx.stroke();
+    ctx.strokeStyle = S.fortune && S.fortune.tier === 'golden' ? ACCENT.gold : ACCENT.cookie;
+    ctx.lineWidth = g.cs * 0.085 - P.lw * 1.8;
+    ctx.stroke();
+    ctx.restore();
+    P.blob(hx, hy, r * 1.05, r * 0.95, { fill: WHITE, w: 0.9 });
+    // little motion ticks beside the waving hand
+    if (k > 0.8) P.ticks(hx + 9, hy - 6, 0.9, 0.9);
+  } else {
+    P.blob(67, 50 - r * 0.2, r, r * 0.85, { fill: WHITE, w: 0.9 });
+  }
+}
+
+// the bowl's own face blinks and follows you
+function bowlFace(bx, by, size) {
+  const blink = (S.t % 4.1) < 0.12 || (S.t % 9.7) < 0.1;
+  let look = [0, 0];
+  const p = S.pointer;
+  if (p && !S.pointerAway) {
+    const dx = p.x - bx;
+    const dy = p.y - (by + size * 0.23);
+    const l = Math.hypot(dx, dy) || 1;
+    const k = clamp(l / (size * 0.5), 0, 1);
+    look = [(dx / l) * k, (dy / l) * k];
+  } else if (PK.u > 0.3) {
+    look = [(PK.slot - 0.5) * 2, -1];
+  }
+  return { blink, look, worried: PK.mode === 'duck' && S.t - PK.at < 0.9 };
 }
 
 // "yours  (eye) 7  (heart) 5": how your fortunes are doing
@@ -1384,6 +1580,7 @@ function drawIcons() {
 
 function pointerDown(p) {
   unlock();
+  S.pointerAway = false;
   S.pointer = p;
   S.dragging = true;
   const st = S.stage;
@@ -1425,11 +1622,18 @@ fxCanvas.addEventListener('pointermove', (e) => {
   for (const ev of events.length ? events : [e]) pointerMove({ x: ev.clientX, y: ev.clientY });
 });
 const endPointer = (e) => {
+  if (e.pointerType !== 'mouse') {
+    // a lifted finger is gone; let the bowl cookie come back out
+    clearTimeout(endPointer.away);
+    endPointer.away = setTimeout(() => { if (!S.dragging) S.pointerAway = true; }, 700);
+  }
   if (e.pointerId !== activePointer) return;
   activePointer = null;
   pointerUp();
 };
 fxCanvas.addEventListener('pointerup', endPointer);
+fxCanvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') S.pointerAway = true; });
+fxCanvas.addEventListener('pointerenter', () => { S.pointerAway = false; });
 fxCanvas.addEventListener('pointercancel', endPointer);
 window.addEventListener('keydown', unlock, { once: true });
 
@@ -1567,6 +1771,7 @@ function frame(now) {
   const boilChanged = nextBoil !== S.boil;
   S.boil = nextBoil;
 
+  updatePeek();
   if (S.stage === 'bag') updateBag();
   if (S.stage === 'slip') updateSlip();
   updateParticles(dt);
@@ -1647,4 +1852,4 @@ jarStats().then((s) => { if (s) gotStats(s); else S.stats = { total: 20, reads: 
 requestAnimationFrame(frame);
 
 // test hook for automated screenshots
-window.__tearup = { S, go, tapBowl, pointerDown, pointerMove, pointerUp, layout };
+window.__tearup = { S, PK, go, tapBowl, pointerDown, pointerMove, pointerUp, layout };

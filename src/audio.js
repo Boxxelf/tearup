@@ -217,6 +217,19 @@ export const sfx = {
     bell(mtof(79), t + 0.02, 0.1, 0.5);
     bell(mtof(86), t + 0.1, 0.08, 0.5);
   },
+  peek() {
+    if (!ready()) return;
+    const t = ac.currentTime;
+    const o = tone(700, t, { type: 'sine', peak: 0.05, decay: 0.14 });
+    o.frequency.exponentialRampToValueAtTime(1250, t + 0.1);
+  },
+  duck() {
+    if (!ready()) return;
+    const t = ac.currentTime;
+    const o = tone(1100, t, { type: 'triangle', peak: 0.07, decay: 0.16 });
+    o.frequency.exponentialRampToValueAtTime(420, t + 0.14);
+    noise(t + 0.04, { dur: 0.06, peak: 0.05, freq: 2600, q: 1.5 });
+  },
   error() {
     if (!ready()) return;
     const t = ac.currentTime;

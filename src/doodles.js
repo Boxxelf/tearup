@@ -120,6 +120,8 @@ const POSES = {
   nervous: { legs: 'stand', arms: 'clutch', eyes: 'googly', mouth: 'wavy', look: [0, 0], fx: 'sweat', slip: 'side', brows: true },
   idle: { legs: 'stand', arms: 'down', eyes: 'googly', mouth: 'smile', look: [0, 0], fx: null, slip: 'side' },
   split: { legs: 'none', arms: 'none', eyes: 'googly', mouth: 'o', look: [0, 0], fx: null, slip: 'none', inward: true },
+  bowl: { legs: 'none', arms: 'none', eyes: 'googly', mouth: 'smile', look: [0, 0], fx: null, slip: 'none' },
+  bowlo: { legs: 'none', arms: 'none', eyes: 'googly', mouth: 'o', look: [0, 0], fx: null, slip: 'none', brows: true },
 };
 
 // (x, y) is the center of a 100 x 100 box. Feet sit near y = 92.
@@ -443,6 +445,7 @@ export function bowl(ctx, x, y, size, o = {}) {
     miniBag(ctx, bw, bh, boil, Math.floor(r() * 50));
     ctx.restore();
   }
+  if (o.inside) o.inside(P);
   P.path([[8, 47, 1], [92, 47, 1], [88, 63], [78, 78], [62, 87], [38, 87], [22, 78], [12, 63]], { closed: true, fill: WHITE, w: 1.1 });
   ctx.save();
   const band = P.path([[11, 55, 1], [89, 55, 1], [86, 64, 1], [14, 64, 1]], { closed: true, stroke: false, smooth: false });
@@ -453,11 +456,20 @@ export function bowl(ctx, x, y, size, o = {}) {
   ctx.restore();
   P.path([[11, 55], [89, 55]], { w: 0.7 });
   P.path([[14, 64], [86, 64]], { w: 0.7 });
-  P.dot(43, 73, 1.3);
-  P.dot(57, 73, 1.3);
-  P.path([[47.5, 76.5], [50, 78.5], [52.5, 76.5]], { w: 0.75 });
+  const lx = (o.look ? o.look[0] : 0) * 1.6;
+  const ly = (o.look ? o.look[1] : 0) * 1;
+  if (o.blink) {
+    P.path([[41.2 + lx, 73.4 + ly], [43 + lx, 74.2 + ly], [44.8 + lx, 73.4 + ly]], { w: 0.75, amp: 0.2 });
+    P.path([[55.2 + lx, 73.4 + ly], [57 + lx, 74.2 + ly], [58.8 + lx, 73.4 + ly]], { w: 0.75, amp: 0.2 });
+  } else {
+    P.dot(43 + lx, 73 + ly, 1.3);
+    P.dot(57 + lx, 73 + ly, 1.3);
+  }
+  if (o.worried) P.blob(50 + lx * 0.5, 77.6, 1, 1.2, { fill: INK, w: 0.5 });
+  else P.path([[47.5 + lx * 0.5, 76.5], [50 + lx * 0.5, 78.5], [52.5 + lx * 0.5, 76.5]], { w: 0.75 });
   P.path(ellipseCtrl(50, 47, 42, 5, 12), { closed: true, w: 1.05 });
   P.path([[39, 87], [37, 92, 1], [63, 92, 1], [61, 87]], { w: 1 });
+  if (o.over) o.over(P);
 }
 
 // ---------- small things ----------
