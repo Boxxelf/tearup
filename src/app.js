@@ -1,11 +1,11 @@
 import { ACCENT, INK, WHITE, clamp, draw, grain, lerp, paperDataUrl, seeded, tracePts } from './ink.js';
 import {
-  DOODLES, arrow, bag, bowl, burstStar, cookieGuy, crumb, doodle, eyeIcon, flagIcon, handIcon, micIcon, poseName, shard,
+  DOODLES, arrow, bag, bowl, burstStar, cookieGuy, crumb, doodle, eyeIcon, flagIcon, handIcon, heartIcon, micIcon, poseName, shard,
   shareIcon, soundIcon, stamp, sticker,
 } from './doodles.js';
-import { beginGrab, createSheet, moveGrab, releaseGrab, splitAndFling, step, stress, topology, translateSheet } from './cloth.js';
+import { beginGrab, createSheet, cut, moveGrab, releaseGrab, splitAndFling, step, stress, topology, translateSheet } from './cloth.js';
 import { SheetRenderer } from './sheetRenderer.js';
-import { bakeFortune, drawFortune, friendlyError, jarStats, reportFortune } from './api.js';
+import { bakeFortune, drawFortune, friendlyError, heartFortune, jarStats, reportFortune } from './api.js';
 import { isMuted, setMuted, sfx, unlock } from './audio.js';
 
 // ---------- setup ----------
@@ -27,6 +27,7 @@ const ui = {
   turn: $('turn-btn'),
   next: $('next-btn'),
   share: $('share-btn'),
+  heart: $('heart-btn'),
   flag: $('flag-btn'),
   write: $('write'),
   msg: $('msg'),
@@ -84,6 +85,7 @@ function go(stage) {
   ui.turn.hidden = true;
   ui.next.hidden = true;
   ui.share.hidden = true;
+  ui.heart.hidden = true;
   ui.flag.hidden = true;
   ui.write.hidden = stage !== 'write';
 }
@@ -214,7 +216,8 @@ function updateParticles(dt) {
   if (S.shake < 0.2) S.shake = 0;
 }
 
-function kick(px) { S.shake = Math.max(S.shake, px); }
+const calm = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+function kick(px) { S.shake = Math.max(S.shake, px * (calm.matches ? 0.2 : 1)); }
 
 function vibrate(ms) {
   if (navigator.vibrate) {
@@ -312,16 +315,58 @@ function drawHome(ctx) {
     handText(ctx, 'someone sent you a fortune', S.W / 2, statsY, 23, { seed: 13, color: ACCENT.red, rot: -0.02 });
   } else if (S.stats) {
     handText(ctx, `${S.stats.total} fortunes in the bowl`, S.W / 2, statsY, 21, { seed: 11 });
-    if (S.stats.mine > 0) {
-      const text = `yours were read ${S.stats.mine_reads} ${S.stats.mine_reads === 1 ? 'time' : 'times'}`;
-      const w = handText(ctx, text, S.W / 2 + 14, statsY + 30, 20, { seed: 12 });
-      eyeIcon(ctx, S.W / 2 - w / 2 - 8, statsY + 30, 26, S.boil);
-    }
+    if (S.stats.mine > 0) drawMineRow(ctx, statsY + 32);
   }
   const a = clamp((since() - 1.2) * 1.5, 0, 1) * (0.55 + Math.sin(S.t * 3) * 0.25);
   const hx = L.bowl.x + L.bowl.size * 0.5;
   const hy = L.bowl.y - L.bowl.size * 0.42;
   hint(ctx, 'tap', Math.min(S.W - 34, hx + 22), hy - 30, a, [Math.min(S.W - 40, hx + 10), hy - 12], [L.bowl.x + L.bowl.size * 0.28, L.bowl.y - L.bowl.size * 0.16]);
+}
+
+// "yours  (eye) 7  (heart) 5": how your fortunes are doing
+function drawMineRow(ctx, y) {
+  const reads = String(S.stats.mine_reads || 0);
+  const hearts = String(S.stats.mine_hearts || 0);
+  ctx.save();
+  ctx.font = font(21);
+  const wYours = ctx.measureText('yours').width;
+  const wReads = ctx.measureText(reads).width;
+  const wHearts = ctx.measureText(hearts).width;
+  ctx.restore();
+  const gap = 10;
+  const icon = 26;
+  const total = wYours + gap * 2 + icon + 4 + wReads + gap * 2 + icon + 4 + wHearts;
+  let x = S.W / 2 - total / 2;
+  handText(ctx, 'yours', x, y, 21, { seed: 12, align: 'left' });
+  x += wYours + gap * 2;
+  eyeIcon(ctx, x + icon / 2, y, icon, S.boil);
+  x += icon + 4;
+  handText(ctx, reads, x, y, 21, { seed: 14, align: 'left' });
+  x += wReads + gap * 2;
+  const pulse = S.heartPulse ? 1 + Math.max(0, Math.sin((S.t - S.heartPulse) * 9)) * 0.35 * clamp(1 - (S.t - S.heartPulse) / 2.4, 0, 1) : 1;
+  heartIcon(ctx, x + icon / 2, y, icon * pulse, S.boil, Number(hearts) > 0);
+  S.heartAnchor = { x: x + icon / 2, y };
+  x += icon + 4;
+  handText(ctx, hearts, x, y, 21, { seed: 15, align: 'left', color: S.heartPulse && S.t - S.heartPulse < 2.4 ? ACCENT.red : INK });
+}
+
+const SEEN_HEARTS = 'tearup.seenHearts';
+function gotStats(stats) {
+  if (!stats) return;
+  S.stats = stats;
+  const seen = Number(localStorage.getItem(SEEN_HEARTS) || 0);
+  const now = stats.mine_hearts || 0;
+  if (now > seen && S.stage === 'home') {
+    const more = now - seen;
+    setTimeout(() => {
+      S.heartPulse = S.t;
+      const a = S.heartAnchor || { x: S.W / 2, y: S.H * 0.8 };
+      spawnStars(a.x, a.y, Math.min(14, 4 + more * 2), [ACCENT.heart, ACCENT.pink, WHITE], 0.7, ['heart']);
+      sfx.reveal('common');
+      toast(more === 1 ? '+1 heart on your fortunes' : `+${more} hearts on your fortunes`);
+    }, 900);
+  }
+  localStorage.setItem(SEEN_HEARTS, String(now));
 }
 
 async function tapBowl() {
@@ -474,8 +519,33 @@ function bagPointerUp() {
   w.tearing = false;
   w.segment = null;
   releaseGrab(w.sheet);
+  if (w.dragLen < 10) {
+    tapTear(w.path[0]);
+    return;
+  }
   const tornNow = w.sheet.brokenCount - w.brokenAtDown;
   if (w.tornRatio > 0.025 || (tornNow > 6 && w.dragLen > w.bw * 0.3)) finishBag();
+}
+
+// For people who tap instead of drag: each tap slices the bag, the third bursts it.
+function tapTear(p) {
+  const w = S.wrap;
+  w.taps = (w.taps || []).concat([p]);
+  const n = w.taps.length;
+  const ang = -0.9 + Math.random() * 1.8 + (n % 2 ? Math.PI / 2 : 0);
+  const half = w.bw * (0.12 + n * 0.04);
+  const from = { x: p.x - Math.cos(ang) * half, y: p.y - Math.sin(ang) * half };
+  const to = { x: p.x + Math.cos(ang) * half, y: p.y + Math.sin(ang) * half };
+  const broken = cut(w.sheet, from, to, clamp(w.bw * 0.022, 7, 11));
+  for (let i = 0; i <= 4; i += 1) spawnShards(lerp(from.x, to.x, i / 4), lerp(from.y, to.y, i / 4), 2, 0.8, sealColor(w.tier));
+  sfx.rip(1.2);
+  kick(6 + n * 2);
+  vibrate(12);
+  w.strain = 0.6;
+  if (n >= 3 || broken === 0) {
+    w.path = [w.taps[0], w.taps[w.taps.length - 1]];
+    finishBag();
+  }
 }
 
 function finishBag() {
@@ -662,7 +732,9 @@ function cookiePointerDown(p) {
   if (!c || c.split) return;
   c.pulling = true;
   c.start = p;
-  c.lastStrain = 0;
+  c.base = c.strain;
+  c.moved = 0;
+  c.lastStrain = c.strain;
 }
 
 function cookiePointerMove(p) {
@@ -670,7 +742,8 @@ function cookiePointerMove(p) {
   if (!c || !c.pulling || c.split) return;
   const size = layout().cookieBig;
   const d = Math.hypot(p.x - c.start.x, p.y - c.start.y);
-  c.strain = clamp(d / (size * 0.5), 0, 1);
+  c.moved = Math.max(c.moved, d);
+  c.strain = clamp(c.base + d / (size * 0.5), 0, 1);
   sfx.strain(c.strain);
   if (c.strain > c.lastStrain + 0.18) {
     c.lastStrain = c.strain;
@@ -685,6 +758,19 @@ function cookiePointerUp() {
   const c = S.cook;
   if (!c || !c.pulling || c.split) return;
   c.pulling = false;
+  if (c.moved < 10) {
+    // a tap: crack it a bit more each time, the third tap snaps it
+    c.strain = clamp(c.base + 0.36, 0, 1);
+    c.hold = S.t + 1.4;
+    const L = layout();
+    spawnCrumbs(L.cx, L.cy, 4, 0.7);
+    sfx.strain(1);
+    sfx.crinkle(0.6);
+    kick(4);
+    vibrate(10);
+    if (c.strain >= 1) snapCookie();
+    return;
+  }
   if (c.strain > 0.45) snapCookie();
 }
 
@@ -736,7 +822,7 @@ function drawCookie(ctx) {
   if (!c) return;
   const L = layout();
   const size = L.cookieBig;
-  if (!c.split && !c.pulling && c.strain > 0) c.strain = lerp(c.strain, 0, 0.15);
+  if (!c.split && !c.pulling && c.strain > 0 && S.t > (c.hold || 0)) c.strain = lerp(c.strain, 0, 0.15);
   const pose = c.split ? 'split' : c.strain > 0.12 ? 'nervous' : 'wow';
   const tex = cookieTexture(size, pose);
   const box = size * 1.3;
@@ -813,8 +899,9 @@ function slipPointerDown(p) {
   s.pulling = true;
   s.startX = p.x;
   s.startY = p.y;
-  s.startL = s.L;
+  s.startL = s.tapTo && S.t < (s.hold || 0) ? s.tapTo : s.L;
   s.lastP = p;
+  s.moved = 0;
   sfx.slideStart();
 }
 
@@ -825,6 +912,8 @@ function slipPointerMove(p) {
   s.L = clamp(s.startL + d, s.full * 0.16, s.full);
   sfx.slide(Math.hypot(p.x - s.lastP.x, p.y - s.lastP.y));
   s.lastP = p;
+  s.moved = Math.max(s.moved, Math.hypot(p.x - s.startX, p.y - s.startY));
+  s.tapTo = 0;
   if (s.L > s.full * 0.62) finishSlip();
 }
 
@@ -833,6 +922,18 @@ function slipPointerUp() {
   if (!s || !s.pulling) return;
   s.pulling = false;
   sfx.slideStop();
+  if (s.moved < 10) {
+    // a tap pulls the slip out a little further each time
+    s.tapTo = Math.min(s.full, s.startL + s.full * 0.24);
+    s.hold = S.t + 1.4;
+    sfx.write();
+    sfx.crinkle(0.4);
+    if (s.tapTo > s.full * 0.62) {
+      s.L = s.tapTo;
+      finishSlip();
+    }
+    return;
+  }
   if (s.L > s.full * 0.4) finishSlip();
 }
 
@@ -853,6 +954,8 @@ function updateSlip() {
     const p = ease.out((S.t - s.doneAt) / 0.45);
     s.L = lerp(s.doneFrom, s.full, p);
     if (p >= 1) reveal();
+  } else if (!s.pulling && !s.done && s.tapTo && S.t < (s.hold || 0)) {
+    s.L = lerp(s.L, s.tapTo, 0.3);
   } else if (!s.pulling && !s.done && s.L > s.full * 0.16) {
     s.L = lerp(s.L, s.full * 0.16, 0.18);
   }
@@ -937,12 +1040,59 @@ function drawSlip(ctx) {
     if (metaA > 0) {
       ctx.save();
       ctx.globalAlpha = metaA;
-      const y = r.y + r.h + 30;
-      const w = handText(ctx, `${S.fortune.reads}`, L.cx + 16, y, 22, { seed: 41 });
-      eyeIcon(ctx, L.cx + 16 - w / 2 - 20, y, 28, S.boil);
+      const y = r.y + r.h + 34;
+      const f = S.fortune;
+      if (f.id < 0) {
+        const w = handText(ctx, `${f.reads}`, L.cx + 16, y, 22, { seed: 41 });
+        eyeIcon(ctx, L.cx + 16 - w / 2 - 20, y, 28, S.boil);
+      } else {
+        // reads on the left, the heart you can give on the right
+        eyeIcon(ctx, L.cx - 66, y, 28, S.boil);
+        handText(ctx, `${f.reads}`, L.cx - 46, y, 22, { seed: 41, align: 'left' });
+        handText(ctx, `${f.hearts || 0}`, L.cx + 58, y, 22, { seed: 42, align: 'left', color: f.hearted ? ACCENT.red : INK });
+        if (S.stage === 'reveal') placeHeart(L.cx + 32, y);
+      }
       ctx.restore();
     }
   }
+}
+
+function placeHeart(x, y) {
+  const left = `${Math.round(x)}px`;
+  const top = `${Math.round(y)}px`;
+  if (ui.heart.style.left !== left) ui.heart.style.left = left;
+  if (ui.heart.style.top !== top) ui.heart.style.top = top;
+  if (ui.heart.hidden) {
+    ui.heart.hidden = false;
+    ui.heart.setAttribute('aria-pressed', String(!!S.fortune.hearted));
+    drawIcons();
+  }
+}
+
+function toggleHeart() {
+  const f = S.fortune;
+  if (!f || f.id < 0) return;
+  unlock();
+  f.hearted = !f.hearted;
+  f.hearts = Math.max(0, (f.hearts || 0) + (f.hearted ? 1 : -1));
+  ui.heart.setAttribute('aria-pressed', String(f.hearted));
+  ui.heart.classList.remove('beat');
+  void ui.heart.offsetWidth;
+  ui.heart.classList.add('beat');
+  drawIcons();
+  if (f.hearted) {
+    const b = ui.heart.getBoundingClientRect();
+    spawnStars(b.left + b.width / 2, b.top + b.height / 2, 10, [ACCENT.heart, ACCENT.pink, WHITE], 0.75, ['heart']);
+    sfx.pop();
+    sfx.land();
+    vibrate(12);
+  } else {
+    sfx.tap();
+  }
+  const id = f.id;
+  heartFortune(id, f.hearted).then((count) => {
+    if (typeof count === 'number' && S.fortune && S.fortune.id === id) S.fortune.hearts = count;
+  });
 }
 
 // ---------- share ----------
@@ -1195,7 +1345,7 @@ function drawBake(ctx) {
     S.bakeAnim = null;
     S.fortune = null;
     go('home');
-    jarStats().then((s) => { if (s) S.stats = s; });
+    jarStats().then(gotStats);
   }
 }
 
@@ -1208,6 +1358,11 @@ function drawIcons() {
   const hc = ui.hand.firstElementChild.getContext('2d');
   hc.clearRect(0, 0, 44, 44);
   handIcon(hc, 22, 22, 36, S.boil, S.handOn);
+  if (!ui.heart.hidden) {
+    const hh = ui.heart.firstElementChild.getContext('2d');
+    hh.clearRect(0, 0, 44, 44);
+    heartIcon(hh, 22, 23, 40, S.boil, !!(S.fortune && S.fortune.hearted));
+  }
   if (!ui.share.hidden) {
     const shc = ui.share.firstElementChild.getContext('2d');
     shc.clearRect(0, 0, 36, 36);
@@ -1301,6 +1456,7 @@ ui.later.addEventListener('click', () => {
   go('home');
 });
 ui.share.addEventListener('click', share);
+ui.heart.addEventListener('click', toggleHeart);
 ui.bake.addEventListener('click', bake);
 ui.flag.addEventListener('click', () => {
   if (!S.fortune) return;
@@ -1487,7 +1643,7 @@ document.fonts.load('30px "Gochi Hand"').finally(() => {
   drawIcons();
   drawPicker();
 });
-jarStats().then((s) => { S.stats = s || { total: 20, reads: 0, mine: 0, mine_reads: 0 }; });
+jarStats().then((s) => { if (s) gotStats(s); else S.stats = { total: 20, reads: 0, mine: 0, mine_reads: 0, mine_hearts: 0 }; });
 requestAnimationFrame(frame);
 
 // test hook for automated screenshots

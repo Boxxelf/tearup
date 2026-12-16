@@ -27,7 +27,7 @@ Open http://localhost:8080. Any static file server works.
 
 Microphone input in the write step uses the browser's Web Speech API where available.
 
-Writers can sign with a nickname. After a reveal you can open another right away, write one of your own, or share: the share button sends a link (`?f=<id>`) that opens that exact fortune, plus a picture card where the browser supports sharing files.
+Writers can sign with a nickname. Readers can leave a heart on a fortune, and writers see their reads and hearts on the home screen. Every drag step also works with taps (three taps open the bag, snap the cookie, pull the slip), and reduced motion settings tone down the shaking. After a reveal you can open another right away, write one of your own, or share: the share button sends a link (`?f=<id>`) that opens that exact fortune, plus a picture card where the browser supports sharing files.
 
 ## Backend (Supabase project `tearup`)
 
@@ -41,6 +41,8 @@ Tables are not readable from the browser. The page calls four functions:
 - `jar_stats(p_client)` returns totals for the home screen.
 
 Players are anonymous: a random id is kept in localStorage. The "write one before opening another" rule is kept in localStorage too.
+
+Link previews in chat apps use `assets/og.png` (drawn by `dev/og.html`).
 
 ## Deploying an update
 

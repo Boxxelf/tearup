@@ -550,6 +550,12 @@ export function shareIcon(ctx, x, y, size, boil) {
   P.path([[33, 27, 1], [50, 10, 1], [67, 27, 1]], { smooth: false, amp: 0.4 });
 }
 
+export function heartIcon(ctx, x, y, size, boil, on) {
+  const P = pen(ctx, x, y, size, { boil, seed: 63, lw: 1.5 });
+  P.heart(50, 54, 30, on ? ACCENT.heart : WHITE);
+  if (on) P.path([[34, 40], [38, 34]], { w: 0.7, amp: 0.2, color: WHITE });
+}
+
 export function flagIcon(ctx, x, y, size, boil, active) {
   const P = pen(ctx, x, y, size, { boil, seed: 51, lw: 1.3 });
   P.path([[28, 92], [28, 12]], { w: 1 });

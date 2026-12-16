@@ -171,6 +171,41 @@ function applyGrab(sheet, strength) {
   }
 }
 
+// Slice a short tear along a segment and leave it gaping open (used for taps).
+export function cut(sheet, from, to, radius) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  let broken = 0;
+  for (const c of sheet.constraints) {
+    if (c.broken) continue;
+    const a = sheet.particles[c.a];
+    const b = sheet.particles[c.b];
+    if (segDist({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, from, to) <= radius) {
+      c.broken = true;
+      broken += 1;
+    }
+  }
+  const reach = radius * 2.6;
+  for (const p of sheet.particles) {
+    const d = segDist(p, from, to);
+    if (d > reach) continue;
+    const side = Math.sign((p.x - from.x) * nx + (p.y - from.y) * ny) || 1;
+    const push = side * radius * 0.7 * (1 - d / reach);
+    p.pinned = false;
+    p.pinX += nx * push;
+    p.pinY += ny * push;
+    p.x += nx * push * 0.4;
+    p.y += ny * push * 0.4;
+    p.oldX = p.x - nx * push * 0.5;
+    p.oldY = p.y - ny * push * 0.5;
+  }
+  sheet.brokenCount += broken;
+  return broken;
+}
+
 // Split the sheet in two along a line and fling both sides away.
 export function splitAndFling(sheet, a, b, power = 9, spin = 0) {
   const dx = b.x - a.x;

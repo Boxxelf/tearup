@@ -81,6 +81,16 @@ export async function reportFortune(id, undo = false) {
   } catch (e) { console.warn(e.message); }
 }
 
+export async function heartFortune(id, on) {
+  if (id < 0) return null;
+  try {
+    return await rpc('heart_fortune', { p_fortune: id, p_reader: clientId(), p_on: on });
+  } catch (e) {
+    console.warn(e.message);
+    return null;
+  }
+}
+
 export async function jarStats() {
   try {
     return await rpc('jar_stats', { p_client: clientId() });

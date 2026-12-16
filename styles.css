@@ -301,3 +301,31 @@ body { background-size: 420px 420px; }
   .choices .ink-btn { font-size: 20px; padding: 11px 16px 12px; }
   .write { gap: 10px; }
 }
+
+#heart-btn {
+  position: fixed;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  width: 52px;
+  height: 52px;
+  animation: pop-in-centered 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+#heart-btn.beat { animation: beat 0.5s cubic-bezier(0.3, 1.8, 0.5, 1); }
+
+@keyframes pop-in-centered {
+  from { transform: translate(-50%, -50%) scale(0.3); opacity: 0; }
+  to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+
+@keyframes beat {
+  0% { transform: translate(-50%, -50%) scale(1); }
+  35% { transform: translate(-50%, -50%) scale(1.4) rotate(-8deg); }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #share-btn { animation: none; }
+  #heart-btn, #heart-btn.beat { animation: none; }
+  .shake { animation: none; }
+}
